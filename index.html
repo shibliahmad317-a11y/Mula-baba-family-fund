@@ -555,9 +555,37 @@
                         settings: { adminPin: '1234', collectorPin: '0000', openingBalance: 50000 },
                         isSample: true,
                         members: [
-                            { id: 'm1', name: 'حاجی احمد خان', phone: '923001112233', fee: 2000 },
-                            { id: 'm2', name: 'محمد بلال', phone: '923004445566', fee: 2000 },
-                            { id: 'm3', name: 'عمران خان', phone: '923007778899', fee: 1500 }
+                            members: [
+    { id: 'm1', name: 'M. ISMAIL', phone: '923459170297', fee: 0 },
+    { id: 'm2', name: 'AWAIS KHAN', phone: '923369088299', fee: 0 },
+    { id: 'm3', name: 'HAMZA KHAN', phone: '923326049191', fee: 0 },
+    { id: 'm4', name: 'ZAHID ULLAH', phone: '923349172519', fee: 0 },
+    { id: 'm5', name: 'INAM ULLAH', phone: '923189477983', fee: 0 },
+    { id: 'm6', name: 'UMAR FAROOQ', phone: '923459043051', fee: 0 },
+    { id: 'm7', name: 'UMAR NASIR', phone: '923159171320', fee: 0 },
+    { id: 'm8', name: 'M.SADIQ', phone: '923339411845', fee: 0 },
+    { id: 'm9', name: 'SHOAIB ALI', phone: '923161900154', fee: 0 },
+    { id: 'm10', name: 'ZIA ULLAH SHAH', phone: '923339406265', fee: 0 },
+    { id: 'm11', name: 'ATTA ULLAH SHAH', phone: '923459175526', fee: 0 },
+    { id: 'm12', name: 'AMIR ULLAH SHAH', phone: '923469070354', fee: 0 },
+    { id: 'm13', name: 'KALEEM ULLAH SHAH', phone: '923348468181', fee: 0 },
+    { id: 'm14', name: 'AIZAZ AHMAD', phone: '923139534043', fee: 0 },
+    { id: 'm15', name: 'ZARAK KHAN', phone: '923366354104', fee: 0 },
+    { id: 'm16', name: 'AHMAD SHAH', phone: '923194854451', fee: 0 },
+    { id: 'm17', name: 'INAYAT UR REHMAN', phone: '923129434315', fee: 0 },
+    { id: 'm18', name: 'MOHSIN KHAN', phone: '923359329969', fee: 0 },
+    { id: 'm19', name: 'SHAHZEB KHALIL', phone: '923359329203', fee: 0 },
+    { id: 'm20', name: 'SHEHREYAR KHAN', phone: '923192304081', fee: 0 },
+    { id: 'm21', name: 'ABDUL BASIT', phone: '923169877852', fee: 0 },
+    { id: 'm22', name: 'ZAIN UL ABIDEEN', phone: '923363535935', fee: 0 }
+]
+```[cite: 7]
+
+### Isay app mein kaise daalna hai
+* **`index.html`** mein `loadData()` ke andar `else` wale hissay mein `members: [...]` ko is list se replace kar den.
+* **Ek zaroori baat:** Agar aapke phone/browser ke `localStorage` mein pehle se purana data save hai, to app naya default list nahi uthaye gi—is liye `index.html` commit karne ke baad **Report → Load karen** ke zariye apna data set karen ya purana storage clear kar ke test karen.
+* **Cache bump:** `sw.js` mein `CACHE_NAME` ko `mula-baba-fund-v7` kar den taake naya `index.html` jaldi load ho.
+
                         ],
                         payments: [
                             { id: 'p1', memberId: 'm1', amount: 2000, monthYear: m, date: getTodayDate() },
