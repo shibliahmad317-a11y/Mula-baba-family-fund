@@ -502,6 +502,22 @@
       const pout = appData.expenses.filter(e => e.month < selectedMonth).reduce((a, e) => a + Number(e.amount || 0), 0);
       return o + pin - pout;
     }
+    const METHODS = { cash: 'Cash', easypaisa: 'Easypaisa', jazzcash: 'JazzCash', bank: 'Bank Transfer' };
+    function methodLabel(p) { return METHODS[p.method] || 'Tareeqa nahi likha'; }
+    function methodsFor(memberId) {
+      const set = [];
+      appData.payments.filter(p => p.month === selectedMonth && p.memberId === memberId).forEach(p => {
+        const l = methodLabel(p); if (!set.includes(l)) set.push(l);
+      });
+      return set.join(' + ');
+    }
+    function methodTotals() {
+      const t = {};
+      appData.payments.filter(p => p.month === selectedMonth).forEach(p => {
+        const l = methodLabel(p); t[l] = (t[l] || 0) + Number(p.amount || 0);
+      });
+      return t;
+    }
     function markBackup() {
       appData.settings.lastBackup = Date.now();
       saveData(); renderDashboard();
@@ -714,7 +730,7 @@
               <div class="member-sub ltr">${esc(m.phone || '')}</div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
-              <span class="badge ${isPaid ? 'badge-paid' : 'badge-unpaid'}">${isPaid ? 'Ada' : 'Baqaya'}</span>
+              <span class="badge ${isPaid ? 'badge-paid' : 'badge-unpaid'}">${isPaid ? 'Ada • ' + esc(methodsFor(m.id)) : 'Baqaya'}</span>
               ${delBtn}
             </div>
           </div>`;
@@ -728,14 +744,17 @@
         wrap.innerHTML = '<div class="card" style="text-align:center;color:var(--muted);">Is mahine koi wasooli darj nahi.</div>';
         return;
       }
-      wrap.innerHTML = list.map(p => {
+      const tot = methodTotals();
+      const summary = '<div class="card" style="font-size:13px;font-weight:700;line-height:1.9;">' +
+        Object.keys(tot).map(k => esc(k) + ': <span class="ltr">Rs. ' + tot[k].toLocaleString() + '</span>').join('<br>') + '</div>';
+      wrap.innerHTML = summary + list.map(p => {
         const m = appData.members.find(x => x.id === p.memberId);
         const delBtn = currentRole === 'admin' ? `<button class="btn btn-danger" onclick="deletePayment('${p.id}')">Delete</button>` : '';
         return `
           <div class="member-item paid">
             <div>
               <div class="member-name">${esc(m ? m.name : 'Member')}</div>
-              <div class="member-sub ltr">${esc(p.date || '')} • Rs. ${Number(p.amount).toLocaleString()}</div>
+              <div class="member-sub ltr">${esc(p.date || '')} • Rs. ${Number(p.amount).toLocaleString()} • <strong>${esc(methodLabel(p))}</strong></div>
             </div>
             ${delBtn}
           </div>`;
@@ -775,6 +794,7 @@
         `Ada: ${paidIds.size} | Baqaya: ${Math.max(0, appData.members.length - paidIds.size)}\n` +
         `Opening Balance: Rs. ${opening.toLocaleString()}\n` +
         `Is Maah Wasooli: Rs. ${monthIn.toLocaleString()}\n` +
+        Object.entries(methodTotals()).map(([k, v]) => `   - ${k}: Rs. ${v.toLocaleString()}\n`).join('') +
         `Is Maah Ikhrajat: Rs. ${monthOut.toLocaleString()}\n` +
         `Kul Mojooda Balance: Rs. ${bal.toLocaleString()}`;
       document.getElementById('waPreview').value = txt;
@@ -808,6 +828,7 @@
           <td>${esc(m.name)}</td>
           <td class="ltr">${esc(m.phone || '')}</td>
           <td>${status}</td>
+          <td>${esc(methodsFor(m.id)) || '-'}</td>
           <td class="ltr">Rs. ${amt.toLocaleString()}</td>
         </tr>`;
       }).join('');
@@ -834,9 +855,14 @@
             <td class="ltr"><strong>Rs. ${balance.toLocaleString()}</strong></td>
           </tr>
         </table>
+        <h3 style="margin:16px 0 6px;">Wasooli ka Tareeqa</h3>
+        <table class="pdf-table">
+          <tr>${Object.keys(methodTotals()).map(k => '<th>' + esc(k) + '</th>').join('') || '<th>-</th>'}</tr>
+          <tr>${Object.values(methodTotals()).map(v => '<td class="ltr">Rs. ' + v.toLocaleString() + '</td>').join('') || '<td>-</td>'}</tr>
+        </table>
         <h3 style="margin:16px 0 6px;">Members Status</h3>
         <table class="pdf-table">
-          <tr><th>#</th><th>Name</th><th>Phone</th><th>Status</th><th>Ada Amount</th></tr>
+          <tr><th>#</th><th>Name</th><th>Phone</th><th>Status</th><th>Tareeqa</th><th>Ada Amount</th></tr>
           ${memberRows}
         </table>
         <h3 style="margin:16px 0 6px;">Is Maah ke Ikhrajat</h3>
@@ -904,6 +930,14 @@
         <h3 style="margin:0 0 12px;">Nayi Wasooli Darj Karein</h3>
         <div class="field"><label>Member</label><select id="pMember">${opts}</select></div>
         <div class="field"><label>Amount (Rs.)</label><input id="pAmount" class="ltr" type="number" placeholder="2000" /></div>
+        <div class="field"><label>Ada karne ka tareeqa</label>
+          <select id="pMethod">
+            <option value="cash">Cash</option>
+            <option value="easypaisa">Easypaisa</option>
+            <option value="jazzcash">JazzCash</option>
+            <option value="bank">Bank Transfer</option>
+          </select>
+        </div>
         <div class="field"><label>Date</label><input id="pDate" class="ltr" type="date" value="${getToday()}" /></div>
         <div style="display:flex;gap:8px;">
           <button class="btn btn-primary" onclick="savePayment()">Save</button>
@@ -915,9 +949,10 @@
       const memberId = document.getElementById('pMember').value;
       const amount = Number(document.getElementById('pAmount').value || 0);
       const date = document.getElementById('pDate').value || getToday();
+      const method = document.getElementById('pMethod').value;
       if (!memberId || amount <= 0) return showToast('Amount sahi likhein!');
       if (getPaidIds().has(memberId) && !confirm('Is member ki is maah wasooli pehle se darj hai. Phir bhi nayi wasooli darj karein?')) return;
-      appData.payments.push({ id: 'p' + Date.now(), memberId, amount, date, month: selectedMonth });
+      appData.payments.push({ id: 'p' + Date.now(), memberId, amount, method, date, month: selectedMonth });
       saveData(); closeModal(); renderAll(); showToast('Wasooli darj ho gayi!');
     }
     function deletePayment(id) {
