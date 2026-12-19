@@ -106,10 +106,6 @@
             <button onclick="handleLogin()" class="w-full bg-emerald-theme hover:opacity-95 text-gold-theme font-bold py-3 rounded-xl shadow-md transition">
                 داخل ہوں (Login)
             </button>
-            <div class="mt-4 pt-3 border-t border-gray-100 text-[11px] text-gray-500 text-center space-y-1">
-                <p>ایڈمن پن: <span class="font-num font-bold text-gray-700">1234</span> (مکمل اختیار)</p>
-                <p>کلیکٹر پن: <span class="font-num font-bold text-gray-700">0000</span> (صرف وصولی اور رپورٹ)</p>
-            </div>
         </div>
     </div>
 
@@ -354,26 +350,19 @@
         let selectedMonth = getCurrentMonthYear();
         let activeTab = 'dashboard';
 
-        // Default Empty Schema
         let appData = {
-            settings: {
-                adminPin: '1234',
-                collectorPin: '0000',
-                openingBalance: 0
-            },
+            settings: { adminPin: '1234', collectorPin: '0000', openingBalance: 0 },
             isSample: false,
             members: [],
             payments: [],
             expenses: []
         };
 
-        // Helper: Current YYYY-MM
         function getCurrentMonthYear() {
             const d = new Date();
             return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
         }
 
-        // Helper: Clean Month Label (e.g., Dec 2026)
         function formatMonthLabel(ym) {
             if (!ym) return '';
             const [y, m] = ym.split('-');
@@ -381,23 +370,19 @@
             return `${months[parseInt(m, 10) - 1]} ${y}`;
         }
 
-        // Helper: Today YYYY-MM-DD
         function getTodayDate() {
             const d = new Date();
             return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         }
 
-        // Helper: Unique ID
         function uid() {
             return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
         }
 
-        // Helper: Number format
         function fmtNum(n) {
             return Number(n || 0).toLocaleString('en-US');
         }
 
-        // Toast Message
         function showToast(msg, type = 'dark') {
             const el = document.getElementById('toast');
             el.textContent = msg;
@@ -409,7 +394,20 @@
             window._toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
         }
 
-        // Load Data from localStorage (pre-populate sample only if completely empty)
+        function openModal(title, html) {
+            document.getElementById('modalTitle').textContent = title;
+            document.getElementById('modalContent').innerHTML = html;
+            const overlay = document.getElementById('modalOverlay');
+            overlay.classList.remove('hidden');
+            overlay.classList.add('flex');
+        }
+
+        function closeModal() {
+            const overlay = document.getElementById('modalOverlay');
+            overlay.classList.add('hidden');
+            overlay.classList.remove('flex');
+        }
+
         function loadData() {
             try {
                 const raw = localStorage.getItem(STORAGE_KEY);
@@ -448,7 +446,6 @@
             localStorage.setItem(STORAGE_KEY, JSON.stringify(appData));
         }
 
-        // Login System
         function handleLogin() {
             const pin = document.getElementById('pinInput').value.trim();
             if (pin === appData.settings.adminPin) {
@@ -474,7 +471,6 @@
             });
         }
 
-        // Month Navigation
         function setSelectedMonth(val) {
             if (!val) return;
             selectedMonth = val;
@@ -489,7 +485,6 @@
             renderAll();
         }
 
-        // Tab Switching
         function switchTab(tab) {
             activeTab = tab;
             document.querySelectorAll('.tab-content').forEach(s => s.classList.add('hidden'));
@@ -506,14 +501,12 @@
             renderAll();
         }
 
-        // Check if member paid in selectedMonth
         function getMemberPaidAmount(memberId, ym) {
             return appData.payments
                 .filter(p => p.memberId === memberId && p.monthYear === ym)
                 .reduce((sum, p) => sum + Number(p.amount), 0);
         }
 
-        // Render Everything
         function renderAll() {
             document.getElementById('globalMonthPicker').value = selectedMonth;
             renderDashboard();
@@ -539,620 +532,160 @@
                 .reduce((s, p) => s + Number(p.amount), 0);
 
             const monthExpected = appData.members.reduce((s, m) => s + Number(m.fee || 0), 0);
+
             let paidCount = 0;
             let unpaidCount = 0;
             appData.members.forEach(m => {
-                if (getMemberPaidAmount(m.id, selectedMonth) >= Number(m.fee || 0) && Number(m.fee || 0) > 0) paidCount++;
+                if (getMemberPaidAmount(m.id, selectedMonth) >= Number(m.fee || 0)) paidCount++;
                 else unpaidCount++;
             });
 
+            document.getElementById('sampleDataBanner').classList.toggle('hidden', !appData.isSample);
             document.getElementById('dashTotalBalance').textContent = fmtNum(totalBalance);
             document.getElementById('dashOpeningBalance').textContent = fmtNum(opening);
             document.getElementById('dashAllCollected').textContent = fmtNum(totalCollectedAll);
             document.getElementById('dashAllExpenses').textContent = fmtNum(totalExpensesAll);
-
-            document.getElementById('statTotalMembers').textContent = fmtNum(appData.members.length);
-            document.getElementById('statPaidCount').textContent = fmtNum(paidCount);
-            document.getElementById('statUnpaidCount').textContent = fmtNum(unpaidCount);
+            document.getElementById('statTotalMembers').textContent = appData.members.length;
+            document.getElementById('statPaidCount').textContent = paidCount;
+            document.getElementById('statUnpaidCount').textContent = unpaidCount;
             document.getElementById('statMonthExpenses').textContent = fmtNum(monthExpenses);
-
             document.getElementById('dashMonthLabel').textContent = formatMonthLabel(selectedMonth);
             document.getElementById('statMonthCollected').textContent = fmtNum(monthCollected);
             document.getElementById('statMonthExpected').textContent = fmtNum(monthExpected);
+
             const pct = monthExpected > 0 ? Math.min(100, Math.round((monthCollected / monthExpected) * 100)) : 0;
             document.getElementById('collectionProgress').style.width = `${pct}%`;
-
-            document.getElementById('sampleDataBanner').classList.toggle('hidden', !appData.isSample);
         }
 
         function renderMembers() {
-            const list = document.getElementById('membersList');
-            const query = (document.getElementById('memberSearch').value || '').trim().toLowerCase();
+            const q = (document.getElementById('memberSearch').value || '').trim().toLowerCase();
             const filter = document.getElementById('memberFilter').value;
+            const list = document.getElementById('membersList');
 
             const filtered = appData.members.filter(m => {
-                const paid = getMemberPaidAmount(m.id, selectedMonth);
-                const isPaid = paid >= Number(m.fee || 0) && Number(m.fee || 0) > 0;
-                if (filter === 'paid' && !isPaid) return false;
-                if (filter === 'unpaid' && isPaid) return false;
-                if (query && !m.name.toLowerCase().includes(query) && !(m.phone || '').includes(query)) return false;
-                return true;
+                const paid = getMemberPaidAmount(m.id, selectedMonth) >= Number(m.fee || 0);
+                if (filter === 'paid' && !paid) return false;
+                if (filter === 'unpaid' && paid) return false;
+                if (!q) return true;
+                return (m.name || '').toLowerCase().includes(q) || (m.phone || '').toLowerCase().includes(q);
             });
 
-            if (filtered.length === 0) {
-                list.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center text-gray-400 text-xs">کوئی ممبر نہیں ملا۔</div>`;
+            if (!filtered.length) {
+                list.innerHTML = '<div class="bg-white rounded-xl p-6 text-center text-xs text-gray-500">کوئی ممبر نہیں ملا۔</div>';
                 return;
             }
 
             list.innerHTML = filtered.map(m => {
-                const paid = getMemberPaidAmount(m.id, selectedMonth);
-                const isPaid = paid >= Number(m.fee || 0) && Number(m.fee || 0) > 0;
-                const remaining = Math.max(0, Number(m.fee || 0) - paid);
-                const waText = isPaid
-                    ? `السلام علیکم ${m.name} صاحب! ملا بابا نواسی فیملی فنڈ میں ماہ ${formatMonthLabel(selectedMonth)} کا آپ کا حصہ Rs.${fmtNum(paid)} موصول ہو گیا ہے۔ جزاک اللہ خیر۔`
-                    : `السلام علیکم ${m.name} صاحب! ملا بابا نواسی فیملی فنڈ کی طرف سے یاد دہانی: ماہ ${formatMonthLabel(selectedMonth)} کا آپ کا حصہ Rs.${fmtNum(remaining)} بقایا ہے۔ برائے مہربانی ادائیگی فرما دیں۔ شکریہ۔`;
-                const phoneClean = (m.phone || '').replace(/[^0-9]/g, '');
-                const waLink = phoneClean ? `https://wa.me/${phoneClean}?text=${encodeURIComponent(waText)}` : `https://wa.me/?text=${encodeURIComponent(waText)}`;
-
+                const paidAmt = getMemberPaidAmount(m.id, selectedMonth);
+                const fee = Number(m.fee || 0);
+                const isPaid = paidAmt >= fee && fee > 0;
                 return `
-                <div class="bg-white rounded-2xl p-3.5 shadow-sm border ${isPaid ? 'border-emerald-200' : 'border-red-300 bg-red-50/40'}">
-                    <div class="flex items-start justify-between gap-2">
+                    <div class="bg-white rounded-2xl p-4 shadow-sm border ${isPaid ? 'border-emerald-200' : 'border-red-200'} flex items-center justify-between gap-2">
                         <div>
-                            <div class="flex items-center gap-2 flex-wrap">
-                                <h3 class="font-bold text-sm text-gray-800">${m.name}</h3>
-                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}">
-                                    ${isPaid ? 'ادا شدہ (PAID)' : 'بقایا (UNPAID)'}
-                                </span>
-                            </div>
-                            <p class="text-xs text-gray-500 mt-1 font-num">${m.phone || 'نمبر نہیں'} | فیس: Rs.${fmtNum(m.fee)}</p>
-                            ${!isPaid && paid > 0 ? `<p class="text-[11px] text-amber-700 mt-0.5">جزوی وصولی: <span class="font-num">Rs.${fmtNum(paid)}</span></p>` : ''}
+                            <p class="font-bold text-sm text-gray-900">${m.name}</p>
+                            <p class="text-xs text-gray-500 font-num">${m.phone || '-'}</p>
+                            <p class="text-xs mt-1">فیس: <span class="font-num font-bold">${fmtNum(fee)}</span> | ادا: <span class="font-num font-bold text-emerald-700">${fmtNum(paidAmt)}</span></p>
                         </div>
-                        <div class="flex gap-1.5">
-                            ${!isPaid ? `
-                            <button onclick="quickMarkPaid('${m.id}')" class="bg-emerald-theme text-gold-theme px-3 py-1.5 rounded-xl text-[11px] font-bold shadow-sm hover:opacity-95">
-                                ادا کریں
-                            </button>` : ''}
-                            <a href="${waLink}" target="_blank" rel="noopener" class="bg-green-600 text-white px-2.5 py-1.5 rounded-xl text-[11px] font-bold shadow-sm hover:bg-green-700" title="واٹس ایپ پیغام">
-                                WA
-                            </a>
+                        <div class="flex flex-col items-end gap-2">
+                            <span class="text-[11px] px-2.5 py-1 rounded-full font-bold ${isPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-700'}">
+                                ${isPaid ? 'ادا شدہ' : 'بقایا'}
+                            </span>
+                            <button onclick="openAddPaymentModal('${m.id}')" class="text-xs bg-emerald-theme text-gold-theme px-3 py-1 rounded-lg font-bold">وصولی</button>
                         </div>
                     </div>
-                    <div class="admin-only flex justify-end gap-3 mt-2 pt-2 border-t border-gray-100 text-[11px]">
-                        <button onclick="openEditMemberModal('${m.id}')" class="text-emerald-700 font-bold hover:underline">ترمیم (Edit)</button>
-                        <button onclick="deleteMember('${m.id}')" class="text-red-600 font-bold hover:underline">حذف (Delete)</button>
-                    </div>
-                </div>`;
+                `;
             }).join('');
         }
 
         function renderPayments() {
             const list = document.getElementById('paymentsList');
-            const items = appData.payments
-                .filter(p => p.monthYear === selectedMonth)
-                .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-
-            if (items.length === 0) {
-                list.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center text-gray-400 text-xs">اس مہینے کوئی وصولی درج نہیں ہے۔</div>`;
+            const items = appData.payments.filter(p => p.monthYear === selectedMonth);
+            if (!items.length) {
+                list.innerHTML = '<div class="bg-white rounded-xl p-6 text-center text-xs text-gray-500">اس مہینے کوئی وصولی درج نہیں۔</div>';
                 return;
             }
-
             list.innerHTML = items.map(p => {
-                const m = appData.members.find(x => x.id === p.memberId);
+                const member = appData.members.find(m => m.id === p.memberId);
                 return `
-                <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-gray-100 flex items-center justify-between gap-2">
-                    <div>
-                        <h4 class="font-bold text-sm text-gray-800">${m ? m.name : 'حذف شدہ ممبر'}</h4>
-                        <p class="text-[11px] text-gray-500 font-num">${p.date} | ${formatMonthLabel(p.monthYear)}</p>
-                    </div>
-                    <div class="text-left">
-                        <p class="font-num font-bold text-emerald-700 text-base">Rs. ${fmtNum(p.amount)}</p>
-                        <div class="admin-only flex justify-end gap-2 mt-1 text-[10px]">
-                            <button onclick="openEditPaymentModal('${p.id}')" class="text-emerald-700 font-bold">ترمیم</button>
-                            <button onclick="deletePayment('${p.id}')" class="text-red-600 font-bold">حذف</button>
+                    <div class="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex items-center justify-between">
+                        <div>
+                            <p class="font-bold text-sm text-gray-900">${member ? member.name : 'نامعلوم ممبر'}</p>
+                            <p class="text-xs text-gray-500 font-num">${p.date} • ${p.monthYear}</p>
                         </div>
+                        <span class="font-num font-bold text-emerald-700 text-sm">+ Rs. ${fmtNum(p.amount)}</span>
                     </div>
-                </div>`;
+                `;
             }).join('');
         }
 
         function renderExpenses() {
             const list = document.getElementById('expensesList');
-            const items = appData.expenses
-                .filter(e => e.date && e.date.startsWith(selectedMonth))
-                .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-
-            if (items.length === 0) {
-                list.innerHTML = `<div class="bg-white rounded-2xl p-6 text-center text-gray-400 text-xs">اس مہینے کوئی خرچہ درج نہیں ہے۔</div>`;
+            const items = appData.expenses.filter(e => e.date && e.date.startsWith(selectedMonth));
+            if (!items.length) {
+                list.innerHTML = '<div class="bg-white rounded-xl p-6 text-center text-xs text-gray-500">اس مہینے کوئی خرچہ درج نہیں۔</div>';
                 return;
             }
-
             list.innerHTML = items.map(e => `
-                <div class="bg-white rounded-2xl p-3.5 shadow-sm border border-gray-100 flex items-center justify-between gap-2">
+                <div class="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 flex items-center justify-between">
                     <div>
-                        <h4 class="font-bold text-sm text-gray-800">${e.title}</h4>
-                        <p class="text-[11px] text-gray-500 font-num">${e.date}</p>
-                        ${e.notes ? `<p class="text-[11px] text-gray-600 mt-0.5">${e.notes}</p>` : ''}
+                        <p class="font-bold text-sm text-gray-900">${e.title}</p>
+                        <p class="text-xs text-gray-500 font-num">${e.date}</p>
+                        ${e.notes ? `<p class="text-xs text-gray-400 mt-0.5">${e.notes}</p>` : ''}
                     </div>
-                    <div class="text-left">
-                        <p class="font-num font-bold text-red-600 text-base">Rs. ${fmtNum(e.amount)}</p>
-                        <div class="admin-only flex justify-end gap-2 mt-1 text-[10px]">
-                            <button onclick="openEditExpenseModal('${e.id}')" class="text-emerald-700 font-bold">ترمیم</button>
-                            <button onclick="deleteExpense('${e.id}')" class="text-red-600 font-bold">حذف</button>
-                        </div>
-                    </div>
+                    <span class="font-num font-bold text-red-700 text-sm">- Rs. ${fmtNum(e.amount)}</span>
                 </div>
             `).join('');
         }
 
-        // Generate Urdu Summary Text
-        function buildUrduSummaryText() {
+        function buildSummaryText() {
             const opening = Number(appData.settings.openingBalance || 0);
             const totalCollectedAll = appData.payments.reduce((s, p) => s + Number(p.amount), 0);
             const totalExpensesAll = appData.expenses.reduce((s, e) => s + Number(e.amount), 0);
-            const netBalance = opening + totalCollectedAll - totalExpensesAll;
+            const totalBalance = opening + totalCollectedAll - totalExpensesAll;
+            const monthCollected = appData.payments.filter(p => p.monthYear === selectedMonth).reduce((s, p) => s + Number(p.amount), 0);
+            const monthExpenses = appData.expenses.filter(e => e.date && e.date.startsWith(selectedMonth)).reduce((s, e) => s + Number(e.amount), 0);
+            const unpaidNames = appData.members
+                .filter(m => getMemberPaidAmount(m.id, selectedMonth) < Number(m.fee || 0))
+                .map(m => m.name);
 
-            const monthCollected = appData.payments
-                .filter(p => p.monthYear === selectedMonth)
-                .reduce((s, p) => s + Number(p.amount), 0);
-            const monthExpenses = appData.expenses
-                .filter(e => e.date && e.date.startsWith(selectedMonth))
-                .reduce((s, e) => s + Number(e.amount), 0);
-
-            const paidNames = [];
-            const unpaidNames = [];
-            appData.members.forEach(m => {
-                const paid = getMemberPaidAmount(m.id, selectedMonth);
-                if (paid >= Number(m.fee || 0) && Number(m.fee || 0) > 0) paidNames.push(`✅ ${m.name} (${fmtNum(paid)})`);
-                else unpaidNames.push(`❌ ${m.name} (بقایا: ${fmtNum(Math.max(0, Number(m.fee || 0) - paid))})`);
-            });
-
-            return `*ملا بابا نواسی - فیملی فنڈ*\n` +
-                `ماہانہ رپورٹ: ${formatMonthLabel(selectedMonth)}\n` +
-                `------------------------\n` +
-                `اس ماہ کی وصولی: Rs. ${fmtNum(monthCollected)}\n` +
-                `اس ماہ کے اخراجات: Rs. ${fmtNum(monthExpenses)}\n` +
-                `کل موجودہ بیلنس: Rs. ${fmtNum(netBalance)}\n` +
-                `------------------------\n` +
-                `*ادا شدہ ممبرز (${paidNames.length}):*\n${paidNames.length ? paidNames.join('\n') : 'کوئی نہیں'}\n\n` +
-                `*بقایا ممبرز (${unpaidNames.length}):*\n${unpaidNames.length ? unpaidNames.join('\n') : 'الحمدللہ سب ادا شدہ!'}\n` +
-                `------------------------\n` +
-                `جزاک اللہ خیر!`;
+            return [
+                `*ملا بابا نواسی - فیملی فنڈ (${formatMonthLabel(selectedMonth)})*`,
+                `کل بیلنس: Rs. ${fmtNum(totalBalance)}`,
+                `اس ماہ وصولی: Rs. ${fmtNum(monthCollected)}`,
+                `اس ماہ اخراجات: Rs. ${fmtNum(monthExpenses)}`,
+                `بقایا ممبرز (${unpaidNames.length}): ${unpaidNames.length ? unpaidNames.join(', ') : 'کوئی نہیں'}`
+            ].join('\n');
         }
 
         function renderReports() {
             document.getElementById('reportMonthLabel').textContent = formatMonthLabel(selectedMonth);
-            document.getElementById('urduSummaryPreview').textContent = buildUrduSummaryText();
+            document.getElementById('urduSummaryPreview').textContent = buildSummaryText();
         }
 
         function copyUrduSummary() {
-            const text = buildUrduSummaryText();
-            const ta = document.createElement('textarea');
-            ta.value = text;
-            document.body.appendChild(ta);
-            ta.select();
-            document.execCommand('copy');
-            document.body.removeChild(ta);
-            showToast('واٹس ایپ گروپ سمری کاپی ہو گئی!', 'success');
+            const txt = buildSummaryText();
+            navigator.clipboard?.writeText(txt).then(() => showToast('سمری کاپی ہو گئی۔', 'success')).catch(() => showToast('کاپی نہیں ہو سکا۔', 'error'));
         }
 
-        // Print / PDF Generator (Easy Khata Style)
         function printPDFReport() {
-            const opening = Number(appData.settings.openingBalance || 0);
-            const totalCollectedAll = appData.payments.reduce((s, p) => s + Number(p.amount), 0);
-            const totalExpensesAll = appData.expenses.reduce((s, e) => s + Number(e.amount), 0);
-            const netBalance = opening + totalCollectedAll - totalExpensesAll;
-            const monthExpItems = appData.expenses.filter(e => e.date && e.date.startsWith(selectedMonth));
-
-            const rows = appData.members.map((m, idx) => {
-                const paid = getMemberPaidAmount(m.id, selectedMonth);
-                const isPaid = paid >= Number(m.fee || 0) && Number(m.fee || 0) > 0;
-                return `
-                    <tr>
-                        <td class="font-num">${idx + 1}</td>
-                        <td>${m.name}</td>
-                        <td class="font-num">${m.phone || '-'}</td>
-                        <td class="font-num">Rs. ${fmtNum(m.fee)}</td>
-                        <td class="font-num">Rs. ${fmtNum(paid)}</td>
-                        <td class="${isPaid ? 'badge-paid' : 'badge-unpaid'}" style="font-weight:bold;">
-                            ${isPaid ? 'ادا شدہ (PAID)' : 'بقایا (UNPAID)'}
-                        </td>
-                    </tr>`;
-            }).join('');
-
-            const expRows = monthExpItems.length
-                ? monthExpItems.map(e => `
-                    <tr>
-                        <td>${e.title}</td>
-                        <td class="font-num">${e.date}</td>
-                        <td>${e.notes || '-'}</td>
-                        <td class="font-num">Rs. ${fmtNum(e.amount)}</td>
-                    </tr>`).join('')
-                : `<tr><td colspan="4" style="text-align:center;">اس ماہ کوئی خرچہ نہیں ہوا۔</td></tr>`;
-
-            document.getElementById('printArea').innerHTML = `
-                <div style="text-align:center; border-bottom: 2px solid #064e3b; padding-bottom: 10px; margin-bottom: 14px;">
-                    <h1 style="font-size: 20px; font-weight: bold; color: #064e3b; margin:0;">ملا بابا نواسی - فیملی فنڈ</h1>
-                    <p style="margin:4px 0 0; font-size: 13px;">ماہانہ اسٹیٹمنٹ: <strong class="font-num">${formatMonthLabel(selectedMonth)}</strong></p>
-                </div>
-                <table style="margin-bottom: 14px;">
-                    <tr>
-                        <th>اوپننگ بیلنس</th>
-                        <th>کل وصولی (مجموعی)</th>
-                        <th>کل اخراجات (مجموعی)</th>
-                        <th>موجودہ نیٹ بیلنس</th>
-                    </tr>
-                    <tr>
-                        <td class="font-num">Rs. ${fmtNum(opening)}</td>
-                        <td class="font-num">Rs. ${fmtNum(totalCollectedAll)}</td>
-                        <td class="font-num">Rs. ${fmtNum(totalExpensesAll)}</td>
-                        <td class="font-num" style="font-weight:bold; color:#064e3b;">Rs. ${fmtNum(netBalance)}</td>
-                    </tr>
-                </table>
-                <h3 style="font-size:14px; font-weight:bold; margin: 10px 0 6px;">ممبرز کی صورتحال</h3>
-                <table style="margin-bottom: 14px;">
-                    <thead>
-                        <tr><th>#</th><th>نام</th><th>فون</th><th>ماہانہ فیس</th><th>وصول شدہ</th><th>حیثیت</th></tr>
-                    </thead>
-                    <tbody>${rows}</tbody>
-                </table>
-                <h3 style="font-size:14px; font-weight:bold; margin: 10px 0 6px;">اس ماہ کے اخراجات</h3>
-                <table>
-                    <thead>
-                        <tr><th>تفصیل</th><th>تاریخ</th><th>نوٹ</th><th>رقم</th></tr>
-                    </thead>
-                    <tbody>${expRows}</tbody>
-                </table>
-                <p style="text-align:center; margin-top: 20px; font-size:10px; color:#666;">
-                    تیار کردہ: ملا بابا نواسی - فیملی فنڈ (آف لائن ایزی کھاتا سسٹم)
-                </p>`;
+            const area = document.getElementById('printArea');
+            area.innerHTML = `<h2 style="text-align:center;">ملا بابا نواسی - فیملی فنڈ (${formatMonthLabel(selectedMonth)})</h2><pre>${buildSummaryText()}</pre>`;
             window.print();
         }
 
-        // Modal Helpers
-        function openModal(title, html) {
-            document.getElementById('modalTitle').textContent = title;
-            document.getElementById('modalContent').innerHTML = html;
-            const ov = document.getElementById('modalOverlay');
-            ov.classList.remove('hidden');
-            ov.classList.add('flex');
-        }
-        function closeModal() {
-            const ov = document.getElementById('modalOverlay');
-            ov.classList.add('hidden');
-            ov.classList.remove('flex');
-        }
-
-        // Quick Mark Paid
-        function quickMarkPaid(memberId) {
-            const m = appData.members.find(x => x.id === memberId);
-            if (!m) return;
-            const already = getMemberPaidAmount(m.id, selectedMonth);
-            const rem = Math.max(0, Number(m.fee || 0) - already);
-            appData.payments.push({
-                id: uid(),
-                memberId: m.id,
-                amount: rem > 0 ? rem : Number(m.fee || 0),
-                monthYear: selectedMonth,
-                date: getTodayDate()
-            });
-            saveData();
-            renderAll();
-            showToast(`${m.name} کی ادائیگی درج ہو گئی!`, 'success');
-        }
-
-        // Member Modals
-        function openAddMemberModal() {
-            if (currentRole !== 'admin') return;
-            openModal('نیا ممبر شامل کریں', `
-                <form onsubmit="saveMember(event)" class="space-y-3 text-sm">
-                    <div>
-                        <label class="block text-xs font-bold mb-1">ممبر کا نام</label>
-                        <input required id="mName" type="text" class="w-full border rounded-xl px-3 py-2 outline-none focus:border-emerald-theme">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold mb-1">واٹس ایپ / فون نمبر (مثال: 923001234567)</label>
-                        <input id="mPhone" type="tel" class="w-full border rounded-xl px-3 py-2 font-num outline-none focus:border-emerald-theme">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold mb-1">ماہانہ فیس (Rs.)</label>
-                        <input required id="mFee" type="number" min="0" value="2000" class="w-full border rounded-xl px-3 py-2 font-num outline-none focus:border-emerald-theme">
-                    </div>
-                    <button type="submit" class="w-full bg-emerald-theme text-gold-theme py-2.5 rounded-xl font-bold">محفوظ کریں</button>
-                </form>
-            `);
-        }
-
-        function openEditMemberModal(id) {
-            if (currentRole !== 'admin') return;
-            const m = appData.members.find(x => x.id === id);
-            if (!m) return;
-            openModal('ممبر میں ترمیم', `
-                <form onsubmit="saveMember(event, '${id}')" class="space-y-3 text-sm">
-                    <div>
-                        <label class="block text-xs font-bold mb-1">ممبر کا نام</label>
-                        <input required id="mName" value="${m.name}" type="text" class="w-full border rounded-xl px-3 py-2 outline-none focus:border-emerald-theme">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold mb-1">واٹس ایپ / فون نمبر</label>
-                        <input id="mPhone" value="${m.phone || ''}" type="tel" class="w-full border rounded-xl px-3 py-2 font-num outline-none focus:border-emerald-theme">
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold mb-1">ماہانہ فیس (Rs.)</label>
-                        <input required id="mFee" value="${m.fee}" type="number" min="0" class="w-full border rounded-xl px-3 py-2 font-num outline-none focus:border-emerald-theme">
-                    </div>
-                    <button type="submit" class="w-full bg-emerald-theme text-gold-theme py-2.5 rounded-xl font-bold">تبدیلی محفوظ کریں</button>
-                </form>
-            `);
-        }
-
-        function saveMember(e, id = null) {
-            e.preventDefault();
-            const name = document.getElementById('mName').value.trim();
-            const phone = document.getElementById('mPhone').value.trim();
-            const fee = Number(document.getElementById('mFee').value || 0);
-            if (id) {
-                const idx = appData.members.findIndex(x => x.id === id);
-                if (idx > -1) appData.members[idx] = { ...appData.members[idx], name, phone, fee };
-            } else {
-                appData.members.push({ id: uid(), name, phone, fee });
-            }
-            saveData(); closeModal(); renderAll();
-            showToast('ممبر محفوظ ہو گیا۔', 'success');
-        }
-
-        function deleteMember(id) {
-            if (currentRole !== 'admin') return;
-            appData.members = appData.members.filter(x => x.id !== id);
-            saveData(); renderAll();
-            showToast('ممبر حذف کر دیا گیا۔');
-        }
-
-        // Payment Modals
-        function openAddPaymentModal() {
-            if (appData.members.length === 0) {
-                showToast('پہلے کم از کم ایک ممبر شامل کریں۔', 'error');
-                return;
-            }
-            const opts = appData.members.map(m => `<option value="${m.id}">${m.name} (Rs.${fmtNum(m.fee)})</option>`).join('');
-            openModal('نئی وصولی درج کریں', `
-                <form onsubmit="savePayment(event)" class="space-y-3 text-sm">
-                    <div>
-                        <label class="block text-xs font-bold mb-1">ممبر منتخب کریں</label>
-                        <select id="pMember" onchange="document.getElementById('pAmount').value = (appData.members.find(x=>x.id===this.value)?.fee || 0)" class="w-full border rounded-xl px-3 py-2 outline-none">${opts}</select>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold mb-1">رقم (Rs.)</label>
-                        <input required id="pAmount" type="number" min="1" value="${appData.members[0].fee}" class="w-full border rounded-xl px-3 py-2 font-num outline-none">
-                    </div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <div>
-                            <label class="block text-xs font-bold mb-1">مہینہ</label>
-                            <input required id="pMonth" type="month" value="${selectedMonth}" class="w-full border rounded-xl px-2 py-2 font-num text-xs">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-bold mb-1">تاریخ</label>
-                            <input required id="pDate" type="date" value="${getTodayDate()}" class="w-full border rounded-xl px-2 py-2 font-num text-xs">
-                        </div>
-                    </div>
-                    <button type="submit" class="w-full bg-emerald-theme text-gold-theme py-2.5 rounded-xl font-bold">وصولی محفوظ کریں</button>
-                </form>
-            `);
-        }
-
-        function openEditPaymentModal(id) {
-            if (currentRole !== 'admin') return;
-            const p = appData.payments.find(x => x.id === id);
-            if (!p) return;
-            const opts = appData.members.map(m => `<option value="${m.id}" ${m.id === p.memberId ? 'selected' : ''}>${m.name}</option>`).join('');
-            openModal('وصولی میں ترمیم', `
-                <form onsubmit="savePayment(event, '${id}')" class="space-y-3 text-sm">
-                    <div>
-                        <label class="block text-xs font-bold mb-1">ممبر</label>
-                        <select id="pMember" class="w-full border rounded-xl px-3 py-2 outline-none">${opts}</select>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold mb-1">رقم (Rs.)</label>
-                        <input required id="pAmount" type="number" min="1" value="${p.amount}" class="w-full border rounded-xl px-3 py-2 font-num outline-none">
-                    </div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <div>
-                            <label class="block text-xs font-bold mb-1">مہینہ</label>
-                            <input required id="pMonth" type="month" value="${p.monthYear}" class="w-full border rounded-xl px-2 py-2 font-num text-xs">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-bold mb-1">تاریخ</label>
-                            <input required id="pDate" type="date" value="${p.date}" class="w-full border rounded-xl px-2 py-2 font-num text-xs">
-                        </div>
-                    </div>
-                    <button type="submit" class="w-full bg-emerald-theme text-gold-theme py-2.5 rounded-xl font-bold">تبدیلی محفوظ کریں</button>
-                </form>
-            `);
-        }
-
-        function savePayment(e, id = null) {
-            e.preventDefault();
-            const obj = {
-                memberId: document.getElementById('pMember').value,
-                amount: Number(document.getElementById('pAmount').value || 0),
-                monthYear: document.getElementById('pMonth').value,
-                date: document.getElementById('pDate').value
-            };
-            if (id) {
-                const idx = appData.payments.findIndex(x => x.id === id);
-                if (idx > -1) appData.payments[idx] = { ...appData.payments[idx], ...obj };
-            } else {
-                appData.payments.push({ id: uid(), ...obj });
-            }
-            saveData(); closeModal(); renderAll();
-            showToast('وصولی محفوظ ہو گئی۔', 'success');
-        }
-
-        function deletePayment(id) {
-            if (currentRole !== 'admin') return;
-            appData.payments = appData.payments.filter(x => x.id !== id);
-            saveData(); renderAll();
-            showToast('وصولی حذف کر دی گئی۔');
-        }
-
-        // Expense Modals
-        function openAddExpenseModal() {
-            if (currentRole !== 'admin') return;
-            openModal('نیا خرچہ درج کریں', `
-                <form onsubmit="saveExpense(event)" class="space-y-3 text-sm">
-                    <div>
-                        <label class="block text-xs font-bold mb-1">خرچہ کی تفصیل / وجہ</label>
-                        <input required id="eTitle" type="text" class="w-full border rounded-xl px-3 py-2 outline-none">
-                    </div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <div>
-                            <label class="block text-xs font-bold mb-1">رقم (Rs.)</label>
-                            <input required id="eAmount" type="number" min="1" class="w-full border rounded-xl px-3 py-2 font-num outline-none">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-bold mb-1">تاریخ</label>
-                            <input required id="eDate" type="date" value="${getTodayDate()}" class="w-full border rounded-xl px-2 py-2 font-num text-xs">
-                        </div>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold mb-1">اضافی نوٹ (اختیاری)</label>
-                        <input id="eNotes" type="text" class="w-full border rounded-xl px-3 py-2 outline-none">
-                    </div>
-                    <button type="submit" class="w-full bg-red-700 text-white py-2.5 rounded-xl font-bold">خرچہ محفوظ کریں</button>
-                </form>
-            `);
-        }
-
-        function openEditExpenseModal(id) {
-            if (currentRole !== 'admin') return;
-            const e = appData.expenses.find(x => x.id === id);
-            if (!e) return;
-            openModal('خرچہ میں ترمیم', `
-                <form onsubmit="saveExpense(event, '${id}')" class="space-y-3 text-sm">
-                    <div>
-                        <label class="block text-xs font-bold mb-1">خرچہ کی تفصیل</label>
-                        <input required id="eTitle" value="${e.title}" type="text" class="w-full border rounded-xl px-3 py-2 outline-none">
-                    </div>
-                    <div class="grid grid-cols-2 gap-2">
-                        <div>
-                            <label class="block text-xs font-bold mb-1">رقم (Rs.)</label>
-                            <input required id="eAmount" value="${e.amount}" type="number" min="1" class="w-full border rounded-xl px-3 py-2 font-num outline-none">
-                        </div>
-                        <div>
-                            <label class="block text-xs font-bold mb-1">تاریخ</label>
-                            <input required id="eDate" value="${e.date}" type="date" class="w-full border rounded-xl px-2 py-2 font-num text-xs">
-                        </div>
-                    </div>
-                    <div>
-                        <label class="block text-xs font-bold mb-1">اضافی نوٹ</label>
-                        <input id="eNotes" value="${e.notes || ''}" type="text" class="w-full border rounded-xl px-3 py-2 outline-none">
-                    </div>
-                    <button type="submit" class="w-full bg-red-700 text-white py-2.5 rounded-xl font-bold">تبدیلی محفوظ کریں</button>
-                </form>
-            `);
-        }
-
-        function saveExpense(ev, id = null) {
-            ev.preventDefault();
-            const obj = {
-                title: document.getElementById('eTitle').value.trim(),
-                amount: Number(document.getElementById('eAmount').value || 0),
-                date: document.getElementById('eDate').value,
-                notes: document.getElementById('eNotes').value.trim()
-            };
-            if (id) {
-                const idx = appData.expenses.findIndex(x => x.id === id);
-                if (idx > -1) appData.expenses[idx] = { ...appData.expenses[idx], ...obj };
-            } else {
-                appData.expenses.push({ id: uid(), ...obj });
-            }
-            saveData(); closeModal(); renderAll();
-            showToast('خرچہ محفوظ ہو گیا۔', 'success');
-        }
-
-        function deleteExpense(id) {
-            if (currentRole !== 'admin') return;
-            appData.expenses = appData.expenses.filter(x => x.id !== id);
-            saveData(); renderAll();
-            showToast('خرچہ حذف کر دیا گیا۔');
-        }
-
-        // Settings Modal
-        function openSettingsModal() {
-            const isAdmin = currentRole === 'admin';
-            openModal('سیٹنگز (Settings)', `
-                <div class="space-y-4 text-sm">
-                    ${isAdmin ? `
-                    <form onsubmit="saveSettings(event)" class="space-y-3 border-b pb-4">
-                        <div>
-                            <label class="block text-xs font-bold mb-1">اوپننگ بیلنس (Rs.)</label>
-                            <input id="setOpening" type="number" value="${appData.settings.openingBalance || 0}" class="w-full border rounded-xl px-3 py-2 font-num outline-none">
-                        </div>
-                        <div class="grid grid-cols-2 gap-2">
-                            <div>
-                                <label class="block text-xs font-bold mb-1">ایڈمن پن</label>
-                                <input id="setAdminPin" type="text" maxlength="6" value="${appData.settings.adminPin}" class="w-full border rounded-xl px-3 py-2 font-num outline-none">
-                            </div>
-                            <div>
-                                <label class="block text-xs font-bold mb-1">کلیکٹر پن</label>
-                                <input id="setCollectorPin" type="text" maxlength="6" value="${appData.settings.collectorPin}" class="w-full border rounded-xl px-3 py-2 font-num outline-none">
-                            </div>
-                        </div>
-                        <button type="submit" class="w-full bg-emerald-theme text-gold-theme py-2.5 rounded-xl font-bold">سیٹنگز محفوظ کریں</button>
-                    </form>` : `<p class="text-xs text-gray-500 border-b pb-3">سیٹنگز تبدیل کرنے کے لیے ایڈمن پن سے لاگ ان کریں۔</p>`}
-                    <button onclick="logout()" class="w-full bg-gray-800 text-white py-2.5 rounded-xl font-bold text-xs">
-                        لاگ آؤٹ / رول تبدیل کریں
-                    </button>
-                    ${isAdmin ? `
-                    <button onclick="clearSampleData()" class="w-full bg-red-50 text-red-700 border border-red-200 py-2.5 rounded-xl font-bold text-xs">
-                        تمام ڈیٹا ری سیٹ کریں (Clear All Data)
-                    </button>` : ''}
-                </div>
-            `);
-        }
-
-        function saveSettings(e) {
-            e.preventDefault();
-            appData.settings.openingBalance = Number(document.getElementById('setOpening').value || 0);
-            appData.settings.adminPin = document.getElementById('setAdminPin').value.trim() || '1234';
-            appData.settings.collectorPin = document.getElementById('setCollectorPin').value.trim() || '0000';
-            saveData(); closeModal(); renderAll();
-            showToast('سیٹنگز محفوظ ہو گئیں۔', 'success');
-        }
-
-        function logout() {
-            closeModal();
-            currentRole = null;
-            document.getElementById('loginScreen').classList.remove('hidden');
-        }
-
-        function clearSampleData() {
-            if (currentRole !== 'admin') return;
-            appData.members = [];
-            appData.payments = [];
-            appData.expenses = [];
-            appData.settings.openingBalance = 0;
-            appData.isSample = false;
-            saveData(); closeModal(); renderAll();
-            showToast('تمام ڈیٹا صاف کر دیا گیا۔', 'success');
-        }
-
-        // Offline Backup & Restore (.json)
         function exportBackup() {
             const blob = new Blob([JSON.stringify(appData, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
-            a.href = url;
-            a.download = `MulaBabaFund_Backup_${getTodayDate()}.json`;
+            a.href = URL.createObjectURL(blob);
+            a.download = `mula-baba-fund-${selectedMonth}.json`;
             a.click();
-            URL.revokeObjectURL(url);
-            showToast('بیک اپ فائل محفوظ ہو گئی!', 'success');
         }
 
         function importBackup(event) {
             const file = event.target.files[0];
             if (!file) return;
             const reader = new FileReader();
-            reader.onload = function(e) {
+            reader.onload = e => {
                 try {
                     const parsed = JSON.parse(e.target.result);
                     if (parsed && Array.isArray(parsed.members)) {
@@ -1160,11 +693,11 @@
                         appData.isSample = false;
                         saveData();
                         renderAll();
-                        showToast('بیک اپ کامیابی سے واپس لوڈ ہو گیا!', 'success');
+                        showToast('بیک اپ کامیابی سے لوڈ ہو گیا۔', 'success');
                     } else {
                         showToast('غلط بیک اپ فائل!', 'error');
                     }
-                } catch (err) {
+                } catch {
                     showToast('فائل پڑھنے میں خرابی۔', 'error');
                 }
             };
@@ -1172,7 +705,123 @@
             event.target.value = '';
         }
 
-        // Initialize
+        function clearSampleData() {
+            if (currentRole !== 'admin') return;
+            appData.isSample = false;
+            appData.members = [];
+            appData.payments = [];
+            appData.expenses = [];
+            saveData();
+            renderAll();
+            showToast('نمونے کا ڈیٹا صاف ہو گیا۔', 'success');
+        }
+
+        function openAddMemberModal() {
+            openModal('نیا ممبر شامل کریں', `
+                <form onsubmit="saveMember(event)" class="space-y-3 text-sm">
+                    <input id="mName" required placeholder="ممبر کا نام" class="w-full border rounded-xl px-3 py-2">
+                    <input id="mPhone" placeholder="فون نمبر (مثال: 92300...)" class="w-full border rounded-xl px-3 py-2 font-num">
+                    <input id="mFee" type="number" required min="0" placeholder="ماہانہ فیس (Rs.)" class="w-full border rounded-xl px-3 py-2 font-num">
+                    <button class="w-full bg-emerald-theme text-gold-theme font-bold py-2.5 rounded-xl">محفوظ کریں</button>
+                </form>
+            `);
+        }
+
+        function saveMember(e) {
+            e.preventDefault();
+            appData.members.push({
+                id: uid(),
+                name: document.getElementById('mName').value.trim(),
+                phone: document.getElementById('mPhone').value.trim(),
+                fee: Number(document.getElementById('mFee').value || 0)
+            });
+            saveData();
+            closeModal();
+            renderAll();
+            showToast('ممبر شامل ہو گیا۔', 'success');
+        }
+
+        function openAddPaymentModal(preselectMemberId = '') {
+            if (!appData.members.length) return showToast('پہلے کم از کم ایک ممبر شامل کریں۔', 'error');
+            const opts = appData.members.map(m => `<option value="${m.id}" ${m.id === preselectMemberId ? 'selected' : ''}>${m.name} (${fmtNum(m.fee)} Rs)</option>`).join('');
+            openModal('نئی وصولی درج کریں', `
+                <form onsubmit="savePayment(event)" class="space-y-3 text-sm">
+                    <select id="pMember" class="w-full border rounded-xl px-3 py-2">${opts}</select>
+                    <input id="pAmount" type="number" required min="1" placeholder="رقم (Rs.)" class="w-full border rounded-xl px-3 py-2 font-num">
+                    <input id="pDate" type="date" value="${getTodayDate()}" class="w-full border rounded-xl px-3 py-2 font-num">
+                    <button class="w-full bg-emerald-theme text-gold-theme font-bold py-2.5 rounded-xl">وصولی محفوظ کریں</button>
+                </form>
+            `);
+        }
+
+        function savePayment(e) {
+            e.preventDefault();
+            const dateVal = document.getElementById('pDate').value || getTodayDate();
+            appData.payments.push({
+                id: uid(),
+                memberId: document.getElementById('pMember').value,
+                amount: Number(document.getElementById('pAmount').value || 0),
+                monthYear: dateVal.slice(0, 7),
+                date: dateVal
+            });
+            saveData();
+            closeModal();
+            renderAll();
+            showToast('وصولی محفوظ ہو گئی۔', 'success');
+        }
+
+        function openAddExpenseModal() {
+            openModal('نیا خرچہ درج کریں', `
+                <form onsubmit="saveExpense(event)" class="space-y-3 text-sm">
+                    <input id="eTitle" required placeholder="خرچے کی تفصیل" class="w-full border rounded-xl px-3 py-2">
+                    <input id="eAmount" type="number" required min="1" placeholder="رقم (Rs.)" class="w-full border rounded-xl px-3 py-2 font-num">
+                    <input id="eDate" type="date" value="${getTodayDate()}" class="w-full border rounded-xl px-3 py-2 font-num">
+                    <input id="eNotes" placeholder="نوٹ (اختیاری)" class="w-full border rounded-xl px-3 py-2">
+                    <button class="w-full bg-red-700 text-white font-bold py-2.5 rounded-xl">خرچہ محفوظ کریں</button>
+                </form>
+            `);
+        }
+
+        function saveExpense(e) {
+            e.preventDefault();
+            appData.expenses.push({
+                id: uid(),
+                title: document.getElementById('eTitle').value.trim(),
+                amount: Number(document.getElementById('eAmount').value || 0),
+                date: document.getElementById('eDate').value || getTodayDate(),
+                notes: document.getElementById('eNotes').value.trim()
+            });
+            saveData();
+            closeModal();
+            renderAll();
+            showToast('خرچہ محفوظ ہو گیا۔', 'success');
+        }
+
+        function openSettingsModal() {
+            openModal('سیٹنگز', `
+                <form onsubmit="saveSettings(event)" class="space-y-3 text-sm">
+                    <label class="block text-xs text-gray-600">اوپننگ بیلنس (Rs.)</label>
+                    <input id="sOpening" type="number" value="${appData.settings.openingBalance || 0}" class="w-full border rounded-xl px-3 py-2 font-num">
+                    <label class="block text-xs text-gray-600">ایڈمن PIN</label>
+                    <input id="sAdminPin" value="${appData.settings.adminPin}" class="w-full border rounded-xl px-3 py-2 font-num">
+                    <label class="block text-xs text-gray-600">کلیکٹر PIN</label>
+                    <input id="sCollectorPin" value="${appData.settings.collectorPin}" class="w-full border rounded-xl px-3 py-2 font-num">
+                    <button class="w-full bg-emerald-theme text-gold-theme font-bold py-2.5 rounded-xl">سیٹنگز محفوظ کریں</button>
+                </form>
+            `);
+        }
+
+        function saveSettings(e) {
+            e.preventDefault();
+            appData.settings.openingBalance = Number(document.getElementById('sOpening').value || 0);
+            appData.settings.adminPin = document.getElementById('sAdminPin').value.trim() || '1234';
+            appData.settings.collectorPin = document.getElementById('sCollectorPin').value.trim() || '0000';
+            saveData();
+            closeModal();
+            renderAll();
+            showToast('سیٹنگز محفوظ ہو گئیں۔', 'success');
+        }
+
         window.onload = function() {
             loadData();
             document.getElementById('globalMonthPicker').value = selectedMonth;
@@ -1182,11 +831,11 @@
         };
     </script>
     <script>
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
-    });
-  }
-</script>
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch(() => {});
+            });
+        }
+    </script>
 </body>
 </html>
