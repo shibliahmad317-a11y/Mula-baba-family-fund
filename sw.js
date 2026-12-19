@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mula-baba-fund-v6';
+const CACHE_NAME = 'mula-baba-fund-v7';
 const ASSETS = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (event) => {
