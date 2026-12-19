@@ -2,9 +2,14 @@
 <html lang="ur" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Mula Baba Nawasi - Family Fund</title>
   <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="MBN Fund" />
   <meta name="theme-color" content="#064e3b" />
   <style>
     :root {
@@ -257,6 +262,9 @@
       font-weight: 800;
     }
 
+    .bottom-nav { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+    .app-header { padding-top: calc(14px + env(safe-area-inset-top)); }
+    button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
     /* Forms & Modals */
     .modal-bg {
       position: fixed;
@@ -357,6 +365,7 @@
 
       <!-- Tab: Summary -->
       <section id="tab-dashboard">
+        <div id="backupBanner" class="card hidden" style="background:var(--gold-light);border-color:var(--gold);font-size:13px;font-weight:700;">Backup purana hai. Report tab mein ja kar backup copy ya download karein.</div>
         <div class="hero-card">
           <div class="hero-label">Kul Mojooda Balance (Total Fund)</div>
           <div class="hero-amount ltr">Rs. <span id="totalBalance">0</span></div>
@@ -384,6 +393,7 @@
           <h3 style="margin:0;">Members ki Fehrist</h3>
           <button id="addMemberBtn" class="btn btn-primary btn-sm" onclick="openMemberModal()">+ Naya Member</button>
         </div>
+        <button id="addDefaultsBtn" class="btn btn-gold btn-sm" style="margin-bottom:10px;width:100%;" onclick="restoreDefaultMembers()">Asli 22 Members wapas laayein</button>
         <div class="filter-row">
           <button class="chip active" id="f-all" onclick="setMemberFilter('all')">Sab</button>
           <button class="chip" id="f-paid" onclick="setMemberFilter('paid')">Ada</button>
@@ -418,7 +428,7 @@
           <button class="btn btn-primary" style="margin-top:8px;" onclick="copySummary()">Summary Copy karein</button>
           <button class="btn btn-gold" style="width:100%; margin-top:8px;" onclick="printPdfReport()">📄 PDF Download / Print</button>
         </div>
-        <div class="card">
+        <div class="card" id="backupCard">
           <h3 style="margin:0 0 8px;">Offline Backup aur Restore</h3>
           <p style="font-size:12px; color:var(--muted); margin:0 0 10px;">Data phone mein offline save rehta hai. Extra hifazat ke liye Backup Text copy kar ke mehfooz rakhein.</p>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -449,6 +459,53 @@
   <script>
     const STORAGE_KEY = 'mbn_family_fund_v1';
     const MIRROR_KEY = 'mbn_family_fund_mirror';
+    const DEFAULT_PIN_ADMIN = '1234', DEFAULT_PIN_COL = '0000';
+    let failCount = 0, lockUntil = 0;
+
+    function esc(v) {
+      return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function hashPin(pin) {
+      let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+      const str = 'mbn|' + pin;
+      for (let i = 0; i < str.length; i++) {
+        const c = str.charCodeAt(i);
+        h1 = Math.imul(h1 ^ c, 2654435761);
+        h2 = Math.imul(h2 ^ c, 1597334677);
+      }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+      return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+    }
+    function normalize(d) {
+      const st = d.settings || {};
+      if (st.adminPin) st.adminHash = hashPin(String(st.adminPin));
+      if (st.collectorPin) st.collectorHash = hashPin(String(st.collectorPin));
+      delete st.adminPin; delete st.collectorPin;
+      if (!st.adminHash) st.adminHash = hashPin(DEFAULT_PIN_ADMIN);
+      if (!st.collectorHash) st.collectorHash = hashPin(DEFAULT_PIN_COL);
+      st.openingBalance = Number(st.openingBalance || 0);
+      d.settings = st;
+      ['members', 'payments', 'expenses'].forEach(k => { if (!Array.isArray(d[k])) d[k] = []; });
+      return d;
+    }
+    function getPaidIds() {
+      const sums = {};
+      appData.payments.filter(p => p.month === selectedMonth).forEach(p => {
+        sums[p.memberId] = (sums[p.memberId] || 0) + Number(p.amount || 0);
+      });
+      return new Set(appData.members.filter(m => (sums[m.id] || 0) > 0 && (sums[m.id] || 0) >= Number(m.fee || 0)).map(m => m.id));
+    }
+    function monthOpening() {
+      const o = Number(appData.settings.openingBalance || 0);
+      const pin = appData.payments.filter(p => p.month < selectedMonth).reduce((a, p) => a + Number(p.amount || 0), 0);
+      const pout = appData.expenses.filter(e => e.month < selectedMonth).reduce((a, e) => a + Number(e.amount || 0), 0);
+      return o + pin - pout;
+    }
+    function markBackup() {
+      appData.settings.lastBackup = Date.now();
+      saveData(); renderDashboard();
+    }
 
     const DEFAULT_MEMBERS = [
       { id: 'm1', name: 'M. ISMAIL', phone: '923459170297', fee: 0 },
@@ -512,10 +569,8 @@
         if (raw) {
           const parsed = JSON.parse(raw);
           if (parsed && Array.isArray(parsed.members) && parsed.members.length > 0) {
-            appData = parsed;
-            if (!appData.settings) appData.settings = { adminPin: '1234', collectorPin: '0000', openingBalance: 0 };
-            if (!Array.isArray(appData.payments)) appData.payments = [];
-            if (!Array.isArray(appData.expenses)) appData.expenses = [];
+            appData = normalize(parsed);
+            saveData();
             return;
           }
         }
@@ -526,6 +581,7 @@
         payments: [],
         expenses: []
       };
+      normalize(appData);
       saveData();
     }
 
@@ -540,18 +596,21 @@
     }
 
     function handleLogin() {
+      const now = Date.now();
+      if (now < lockUntil) return showToast('Thori dair baad koshish karein (' + Math.ceil((lockUntil - now) / 1000) + ' second)');
       const pin = (document.getElementById('pinInput').value || '').trim();
-      const adminPin = String((appData.settings && appData.settings.adminPin) || '1234');
-      const colPin = String((appData.settings && appData.settings.collectorPin) || '0000');
-
-      if (pin === adminPin) {
+      const hp = hashPin(pin);
+      if (hp === appData.settings.adminHash) {
         currentRole = 'admin';
-      } else if (pin === colPin) {
+      } else if (hp === appData.settings.collectorHash) {
         currentRole = 'collector';
       } else {
-        showToast('Ghalat PIN code!');
+        failCount++;
+        if (failCount >= 5) { lockUntil = now + 30000; failCount = 0; showToast('5 ghalat koshishein. 30 second intezar karein.'); }
+        else showToast('Ghalat PIN code!');
         return;
       }
+      failCount = 0;
 
       document.getElementById('pinInput').value = '';
       document.getElementById('loginScreen').classList.add('hidden');
@@ -563,8 +622,14 @@
       document.getElementById('addMemberBtn').classList.toggle('hidden', !isAdmin);
       document.getElementById('addExpBtn').classList.toggle('hidden', !isAdmin);
       document.getElementById('dashExpBtn').classList.toggle('hidden', !isAdmin);
+      document.getElementById('backupCard').classList.toggle('hidden', !isAdmin);
+      document.getElementById('addDefaultsBtn').classList.toggle('hidden', !isAdmin);
+      if (isAdmin && appData.members.length === 0) restoreDefaultMembers(true);
 
       renderAll();
+      if (isAdmin && appData.settings.adminHash === hashPin(DEFAULT_PIN_ADMIN)) {
+        setTimeout(() => showToast('Zaroori: Settings mein Admin PIN badal lein!'), 700);
+      }
     }
 
     function logout() {
@@ -609,7 +674,7 @@
       const totalIn = appData.payments.reduce((s, p) => s + Number(p.amount || 0), 0);
       const totalOut = appData.expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
       const monthExp = appData.expenses.filter(e => e.month === selectedMonth).reduce((s, e) => s + Number(e.amount || 0), 0);
-      const paidIds = new Set(appData.payments.filter(p => p.month === selectedMonth).map(p => p.memberId));
+      const paidIds = getPaidIds();
 
       document.getElementById('totalBalance').textContent = (opening + totalIn - totalOut).toLocaleString();
       document.getElementById('statOpening').textContent = opening.toLocaleString();
@@ -619,11 +684,14 @@
       document.getElementById('statPaidCount').textContent = paidIds.size;
       document.getElementById('statUnpaidCount').textContent = Math.max(0, appData.members.length - paidIds.size);
       document.getElementById('statMonthExp').textContent = monthExp.toLocaleString();
+      const lb = Number(appData.settings.lastBackup || 0);
+      const hasData = appData.payments.length > 0 || appData.expenses.length > 0;
+      document.getElementById('backupBanner').classList.toggle('hidden', !(currentRole === 'admin' && hasData && Date.now() - lb > 30 * 86400000));
     }
 
     function renderMembers() {
       const wrap = document.getElementById('membersList');
-      const paidIds = new Set(appData.payments.filter(p => p.month === selectedMonth).map(p => p.memberId));
+      const paidIds = getPaidIds();
       const list = appData.members.filter(m => {
         const isPaid = paidIds.has(m.id);
         if (memberFilter === 'paid') return isPaid;
@@ -636,12 +704,14 @@
       }
       wrap.innerHTML = list.map(m => {
         const isPaid = paidIds.has(m.id);
-        const delBtn = currentRole === 'admin' ? `<button class="btn btn-danger" onclick="deleteMember('${m.id}')">Hazaf</button>` : '';
+        const msg = 'Assalam o Alaikum ' + m.name + ', Mula Baba Nawasi Family Fund ki ' + formatMonth(selectedMonth) + ' ki wasooli baqaya hai. Meharbani farma kar ada kar dein. Shukriya.';
+        const wa = (!isPaid && m.phone) ? `<a class="btn btn-gold btn-sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${encodeURIComponent(String(m.phone).replace(/\D/g, ''))}?text=${encodeURIComponent(msg)}">WhatsApp</a>` : '';
+        const delBtn = wa + (currentRole === 'admin' ? `<button class="btn btn-danger" onclick="deleteMember('${m.id}')">Delete</button>` : '');
         return `
           <div class="member-item ${isPaid ? 'paid' : 'unpaid'}">
             <div>
-              <div class="member-name">${m.name}</div>
-              <div class="member-sub ltr">${m.phone || ''}</div>
+              <div class="member-name">${esc(m.name)}</div>
+              <div class="member-sub ltr">${esc(m.phone || '')}</div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
               <span class="badge ${isPaid ? 'badge-paid' : 'badge-unpaid'}">${isPaid ? 'Ada' : 'Baqaya'}</span>
@@ -660,12 +730,12 @@
       }
       wrap.innerHTML = list.map(p => {
         const m = appData.members.find(x => x.id === p.memberId);
-        const delBtn = currentRole === 'admin' ? `<button class="btn btn-danger" onclick="deletePayment('${p.id}')">Hazaf</button>` : '';
+        const delBtn = currentRole === 'admin' ? `<button class="btn btn-danger" onclick="deletePayment('${p.id}')">Delete</button>` : '';
         return `
           <div class="member-item paid">
             <div>
-              <div class="member-name">${m ? m.name : 'Member'}</div>
-              <div class="member-sub ltr">${p.date || ''} • Rs. ${Number(p.amount).toLocaleString()}</div>
+              <div class="member-name">${esc(m ? m.name : 'Member')}</div>
+              <div class="member-sub ltr">${esc(p.date || '')} • Rs. ${Number(p.amount).toLocaleString()}</div>
             </div>
             ${delBtn}
           </div>`;
@@ -680,12 +750,12 @@
         return;
       }
       wrap.innerHTML = list.map(e => {
-        const delBtn = currentRole === 'admin' ? `<button class="btn btn-danger" onclick="deleteExpense('${e.id}')">Hazaf</button>` : '';
+        const delBtn = currentRole === 'admin' ? `<button class="btn btn-danger" onclick="deleteExpense('${e.id}')">Delete</button>` : '';
         return `
           <div class="member-item unpaid">
             <div>
-              <div class="member-name">${e.title}</div>
-              <div class="member-sub ltr">${e.date || ''} • Rs. ${Number(e.amount).toLocaleString()}</div>
+              <div class="member-name">${esc(e.title)}</div>
+              <div class="member-sub ltr">${esc(e.date || '')} • Rs. ${Number(e.amount).toLocaleString()}</div>
             </div>
             ${delBtn}
           </div>`;
@@ -693,15 +763,17 @@
     }
 
     function renderReport() {
-      const paidIds = new Set(appData.payments.filter(p => p.month === selectedMonth).map(p => p.memberId));
+      const paidIds = getPaidIds();
       const monthIn = appData.payments.filter(p => p.month === selectedMonth).reduce((s, p) => s + Number(p.amount || 0), 0);
       const monthOut = appData.expenses.filter(e => e.month === selectedMonth).reduce((s, e) => s + Number(e.amount || 0), 0);
-      const bal = Number(appData.settings.openingBalance || 0) + appData.payments.reduce((s,p)=>s+Number(p.amount||0),0) - appData.expenses.reduce((s,e)=>s+Number(e.amount||0),0);
+      const opening = monthOpening();
+      const bal = opening + monthIn - monthOut;
       const txt =
         `Mula Baba Nawasi - Family Fund\n` +
         `Maah: ${formatMonth(selectedMonth)}\n` +
         `Kul Members: ${appData.members.length}\n` +
         `Ada: ${paidIds.size} | Baqaya: ${Math.max(0, appData.members.length - paidIds.size)}\n` +
+        `Opening Balance: Rs. ${opening.toLocaleString()}\n` +
         `Is Maah Wasooli: Rs. ${monthIn.toLocaleString()}\n` +
         `Is Maah Ikhrajat: Rs. ${monthOut.toLocaleString()}\n` +
         `Kul Mojooda Balance: Rs. ${bal.toLocaleString()}`;
@@ -717,6 +789,7 @@
 
     function printPdfReport() {
       const paidMap = {};
+      const paidSet = getPaidIds();
       appData.payments.filter(p => p.month === selectedMonth).forEach(p => {
         paidMap[p.memberId] = (paidMap[p.memberId] || 0) + Number(p.amount || 0);
       });
@@ -725,15 +798,15 @@
       const totalOut = appData.expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
       const monthIn = appData.payments.filter(p => p.month === selectedMonth).reduce((s, p) => s + Number(p.amount || 0), 0);
       const monthOut = appData.expenses.filter(e => e.month === selectedMonth).reduce((s, e) => s + Number(e.amount || 0), 0);
-      const balance = opening + totalIn - totalOut;
+      const balance = monthOpening() + monthIn - monthOut;
 
       const memberRows = appData.members.map((m, i) => {
         const amt = paidMap[m.id] || 0;
-        const status = amt > 0 ? 'Ada' : 'Baqaya';
+        const status = paidSet.has(m.id) ? 'Ada' : 'Baqaya';
         return `<tr>
           <td>${i + 1}</td>
-          <td>${m.name}</td>
-          <td class="ltr">${m.phone || ''}</td>
+          <td>${esc(m.name)}</td>
+          <td class="ltr">${esc(m.phone || '')}</td>
           <td>${status}</td>
           <td class="ltr">Rs. ${amt.toLocaleString()}</td>
         </tr>`;
@@ -742,8 +815,8 @@
       const expRows = appData.expenses.filter(e => e.month === selectedMonth).map((e, i) => `
         <tr>
           <td>${i + 1}</td>
-          <td>${e.title}</td>
-          <td class="ltr">${e.date || ''}</td>
+          <td>${esc(e.title)}</td>
+          <td class="ltr">${esc(e.date || '')}</td>
           <td class="ltr">Rs. ${Number(e.amount || 0).toLocaleString()}</td>
         </tr>`).join('') || '<tr><td colspan="4" style="text-align:center;">Is mahine koi kharcha nahi.</td></tr>';
 
@@ -755,7 +828,7 @@
         <table class="pdf-table">
           <tr><th>Opening Balance</th><th>Is Maah Wasooli</th><th>Is Maah Ikhrajat</th><th>Kul Mojooda Balance</th></tr>
           <tr>
-            <td class="ltr">Rs. ${opening.toLocaleString()}</td>
+            <td class="ltr">Rs. ${monthOpening().toLocaleString()}</td>
             <td class="ltr">Rs. ${monthIn.toLocaleString()}</td>
             <td class="ltr">Rs. ${monthOut.toLocaleString()}</td>
             <td class="ltr"><strong>Rs. ${balance.toLocaleString()}</strong></td>
@@ -785,12 +858,25 @@
       document.getElementById('modalBg').classList.add('hidden');
     }
 
+    function restoreDefaultMembers(silent) {
+      const phones = new Set(appData.members.map(m => String(m.phone || '').replace(/\D/g, '')));
+      const ids = new Set(appData.members.map(m => m.id));
+      let added = 0;
+      DEFAULT_MEMBERS.forEach(d => {
+        if (ids.has(d.id) || phones.has(d.phone)) return;
+        appData.members.push({ ...d });
+        added++;
+      });
+      saveData(); renderAll();
+      if (!silent) showToast(added ? added + ' members add ho gaye!' : 'Tamam members pehle se maujood hain.');
+    }
+
     function openMemberModal() {
       openModal(`
         <h3 style="margin:0 0 12px;">Naya Member Shamil Karein</h3>
         <div class="field"><label>Member Name</label><input id="mName" type="text" placeholder="Naam likhein" /></div>
         <div class="field"><label>WhatsApp / Phone</label><input id="mPhone" class="ltr" type="text" placeholder="923001234567" /></div>
-        <div class="field"><label>Mahana Fee (Rs.)</label><input id="mFee" class="ltr" type="number" value="0" /></div>
+        <div class="field"><label>Mahana Fee (Rs.) - 0 = jo bhi ada ho</label><input id="mFee" class="ltr" type="number" value="0" /></div>
         <div style="display:flex;gap:8px;">
           <button class="btn btn-primary" onclick="saveMember()">Save</button>
           <button class="btn btn-light" onclick="closeModal()">Band</button>
@@ -806,14 +892,14 @@
       saveData(); closeModal(); renderAll(); showToast('Member shamil ho gaya!');
     }
     function deleteMember(id) {
-      if (!confirm('Is member aur is ki wasooliyan hazaf karein?')) return;
+      if (!confirm('Is member aur is ki wasooliyan delete karein?')) return;
       appData.members = appData.members.filter(m => m.id !== id);
       appData.payments = appData.payments.filter(p => p.memberId !== id);
-      saveData(); renderAll(); showToast('Member hazaf ho gaya!');
+      saveData(); renderAll(); showToast('Member delete ho gaya!');
     }
 
     function openPaymentModal() {
-      const opts = appData.members.map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+      const opts = appData.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
       openModal(`
         <h3 style="margin:0 0 12px;">Nayi Wasooli Darj Karein</h3>
         <div class="field"><label>Member</label><select id="pMember">${opts}</select></div>
@@ -830,13 +916,14 @@
       const amount = Number(document.getElementById('pAmount').value || 0);
       const date = document.getElementById('pDate').value || getToday();
       if (!memberId || amount <= 0) return showToast('Amount sahi likhein!');
+      if (getPaidIds().has(memberId) && !confirm('Is member ki is maah wasooli pehle se darj hai. Phir bhi nayi wasooli darj karein?')) return;
       appData.payments.push({ id: 'p' + Date.now(), memberId, amount, date, month: selectedMonth });
       saveData(); closeModal(); renderAll(); showToast('Wasooli darj ho gayi!');
     }
     function deletePayment(id) {
-      if (!confirm('Wasooli hazaf karein?')) return;
+      if (!confirm('Wasooli delete karein?')) return;
       appData.payments = appData.payments.filter(p => p.id !== id);
-      saveData(); renderAll(); showToast('Wasooli hazaf ho gayi!');
+      saveData(); renderAll(); showToast('Wasooli delete ho gayi!');
     }
 
     function openExpenseModal() {
@@ -860,17 +947,17 @@
       saveData(); closeModal(); renderAll(); showToast('Kharcha darj ho gaya!');
     }
     function deleteExpense(id) {
-      if (!confirm('Kharcha hazaf karein?')) return;
+      if (!confirm('Kharcha delete karein?')) return;
       appData.expenses = appData.expenses.filter(e => e.id !== id);
-      saveData(); renderAll(); showToast('Kharcha hazaf ho gaya!');
+      saveData(); renderAll(); showToast('Kharcha delete ho gaya!');
     }
 
     function openSettingsModal() {
       openModal(`
         <h3 style="margin:0 0 12px;">Settings</h3>
         <div class="field"><label>Opening Balance (Rs.)</label><input id="sOpening" class="ltr" type="number" value="${appData.settings.openingBalance || 0}" /></div>
-        <div class="field"><label>Admin PIN</label><input id="sAdminPin" class="ltr" type="text" value="${appData.settings.adminPin || '1234'}" /></div>
-        <div class="field"><label>Collector PIN</label><input id="sColPin" class="ltr" type="text" value="${appData.settings.collectorPin || '0000'}" /></div>
+        <div class="field"><label>Admin PIN</label><input id="sAdminPin" class="ltr" type="password" inputmode="numeric" maxlength="6" placeholder="Naya PIN (khali = wohi rahe)" /></div>
+        <div class="field"><label>Collector PIN</label><input id="sColPin" class="ltr" type="password" inputmode="numeric" maxlength="6" placeholder="Naya PIN (khali = wohi rahe)" /></div>
         <div style="display:flex;gap:8px;">
           <button class="btn btn-primary" onclick="saveSettings()">Save</button>
           <button class="btn btn-light" onclick="closeModal()">Band</button>
@@ -879,8 +966,14 @@
     }
     function saveSettings() {
       appData.settings.openingBalance = Number(document.getElementById('sOpening').value || 0);
-      appData.settings.adminPin = document.getElementById('sAdminPin').value.trim() || '1234';
-      appData.settings.collectorPin = document.getElementById('sColPin').value.trim() || '0000';
+      const ap = document.getElementById('sAdminPin').value.trim();
+      const cp = document.getElementById('sColPin').value.trim();
+      if ((ap && !/^\d{4,6}$/.test(ap)) || (cp && !/^\d{4,6}$/.test(cp))) return showToast('PIN 4 se 6 hindson ka hona chahiye!');
+      const nA = ap ? hashPin(ap) : appData.settings.adminHash;
+      const nC = cp ? hashPin(cp) : appData.settings.collectorHash;
+      if (nA === nC) return showToast('Admin aur Collector ka PIN alag hona chahiye!');
+      appData.settings.adminHash = nA;
+      appData.settings.collectorHash = nC;
       saveData(); closeModal(); renderAll(); showToast('Settings save ho gayin!');
     }
 
@@ -889,7 +982,7 @@
       openModal(`
         <h3 style="margin:0 0 8px;">Backup Text (JSON)</h3>
         <p style="font-size:12px;color:var(--muted);margin:0 0 8px;">Copy kar ke Notes/WhatsApp mein save karein, ya purana JSON paste kar ke Restore dabayen.</p>
-        <textarea id="backupText" class="ltr" rows="7" style="width:100%;font-size:11px;border-radius:10px;border:1px solid var(--border);padding:8px;">${json}</textarea>
+        <textarea id="backupText" class="ltr" rows="7" style="width:100%;font-size:11px;border-radius:10px;border:1px solid var(--border);padding:8px;">${esc(json)}</textarea>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
           <button class="btn btn-gold btn-sm" style="flex:1;" onclick="copyBackupText()">Copy</button>
           <button class="btn btn-primary btn-sm" style="flex:1;" onclick="restoreBackupText()">Restore</button>
@@ -901,13 +994,14 @@
       const el = document.getElementById('backupText');
       el.select();
       try { navigator.clipboard.writeText(el.value); } catch (e) { document.execCommand('copy'); }
-      showToast('Backup copy ho gaya!');
+      markBackup(); showToast('Backup copy ho gaya!');
     }
     function restoreBackupText() {
       try {
         const parsed = JSON.parse(document.getElementById('backupText').value.trim());
         if (!parsed || !Array.isArray(parsed.members)) throw new Error();
-        appData = parsed;
+        if (!confirm('Maujooda data replace ho jayega. Restore karein?')) return;
+        appData = normalize(parsed);
         saveData(); closeModal(); renderAll(); showToast('Data restore ho gaya!');
       } catch (e) {
         showToast('Ghalat JSON format!');
@@ -919,7 +1013,9 @@
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = 'mula-baba-fund-backup.json';
-        a.click();
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        markBackup(); showToast('Backup download ho gaya!');
       } catch (e) {
         openBackupModal();
       }
@@ -927,6 +1023,7 @@
 
     /* Init */
     loadData();
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
