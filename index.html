@@ -393,6 +393,7 @@
           <h3 style="margin:0;">Members ki Fehrist</h3>
           <button id="addMemberBtn" class="btn btn-primary btn-sm" onclick="openMemberModal()">+ Naya Member</button>
         </div>
+        <button class="btn btn-primary btn-sm" style="margin-bottom:10px;width:100%;" onclick="openDueList()">Kul Baqaya dekhein</button>
         <button id="addDefaultsBtn" class="btn btn-gold btn-sm" style="margin-bottom:10px;width:100%;" onclick="restoreDefaultMembers()">Asli 22 Members wapas laayein</button>
         <div class="filter-row">
           <button class="chip active" id="f-all" onclick="setMemberFilter('all')">Sab</button>
@@ -459,6 +460,7 @@
   <script>
     const STORAGE_KEY = 'mbn_family_fund_v1';
     const MIRROR_KEY = 'mbn_family_fund_mirror';
+    const DEFAULT_FEE = 200;
     const DEFAULT_PIN_ADMIN = '1234', DEFAULT_PIN_COL = '0000';
     let failCount = 0, lockUntil = 0;
 
@@ -487,6 +489,14 @@
       st.openingBalance = Number(st.openingBalance || 0);
       d.settings = st;
       ['members', 'payments', 'expenses'].forEach(k => { if (!Array.isArray(d[k])) d[k] = []; });
+      let seq = Number(st.receiptSeq || 0);
+      d.payments.forEach(p => { seq = Math.max(seq, Number(p.no || 0)); });
+      d.payments.forEach(p => { if (!p.no) p.no = ++seq; });
+      st.receiptSeq = seq;
+      if (!st.feeMigrated) {
+        d.members.forEach(m => { m.fee = DEFAULT_FEE; });
+        st.feeMigrated = true;
+      }
       return d;
     }
     function getPaidIds() {
@@ -504,9 +514,10 @@
     }
     const METHODS = { cash: 'Cash', easypaisa: 'Easypaisa', jazzcash: 'JazzCash', bank: 'Bank Transfer' };
     function methodLabel(p) { return METHODS[p.method] || 'Tareeqa nahi likha'; }
-    function methodsFor(memberId) {
+    function methodsFor(memberId, ym) {
+      ym = ym || selectedMonth;
       const set = [];
-      appData.payments.filter(p => p.month === selectedMonth && p.memberId === memberId).forEach(p => {
+      appData.payments.filter(p => p.month === ym && p.memberId === memberId).forEach(p => {
         const l = methodLabel(p); if (!set.includes(l)) set.push(l);
       });
       return set.join(' + ');
@@ -518,34 +529,49 @@
       });
       return t;
     }
+    function entryInfo(x) {
+      if (!x.by) return '';
+      let t = ' • Entry: ' + x.by;
+      if (x.at) {
+        const d = new Date(x.at);
+        t += ' (' + d.toLocaleDateString('en-GB') + ' ' + d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ')';
+      }
+      return t;
+    }
+    function byFor(memberId, ym) {
+      ym = ym || selectedMonth;
+      const set = [];
+      appData.payments.filter(p => p.month === ym && p.memberId === memberId && p.by).forEach(p => { if (!set.includes(p.by)) set.push(p.by); });
+      return set.join(' + ');
+    }
     function markBackup() {
       appData.settings.lastBackup = Date.now();
       saveData(); renderDashboard();
     }
 
     const DEFAULT_MEMBERS = [
-      { id: 'm1', name: 'M. ISMAIL', phone: '923459170297', fee: 0 },
-      { id: 'm2', name: 'AWAIS KHAN', phone: '923369088299', fee: 0 },
-      { id: 'm3', name: 'HAMZA KHAN', phone: '923326049191', fee: 0 },
-      { id: 'm4', name: 'ZAHID ULLAH', phone: '923349172519', fee: 0 },
-      { id: 'm5', name: 'INAM ULLAH', phone: '923189477983', fee: 0 },
-      { id: 'm6', name: 'UMAR FAROOQ', phone: '923459043051', fee: 0 },
-      { id: 'm7', name: 'UMAR NASIR', phone: '923159171320', fee: 0 },
-      { id: 'm8', name: 'M.SADIQ', phone: '923339411845', fee: 0 },
-      { id: 'm9', name: 'SHOAIB ALI', phone: '923161900154', fee: 0 },
-      { id: 'm10', name: 'ZIA ULLAH SHAH', phone: '923339406265', fee: 0 },
-      { id: 'm11', name: 'ATTA ULLAH SHAH', phone: '923459175526', fee: 0 },
-      { id: 'm12', name: 'AMIR ULLAH SHAH', phone: '923469070354', fee: 0 },
-      { id: 'm13', name: 'KALEEM ULLAH SHAH', phone: '923348468181', fee: 0 },
-      { id: 'm14', name: 'AIZAZ AHMAD', phone: '923139534043', fee: 0 },
-      { id: 'm15', name: 'ZARAK KHAN', phone: '923366354104', fee: 0 },
-      { id: 'm16', name: 'AHMAD SHAH', phone: '923194854451', fee: 0 },
-      { id: 'm17', name: 'INAYAT UR REHMAN', phone: '923129434315', fee: 0 },
-      { id: 'm18', name: 'MOHSIN KHAN', phone: '923359329969', fee: 0 },
-      { id: 'm19', name: 'SHAHZEB KHALIL', phone: '923359329203', fee: 0 },
-      { id: 'm20', name: 'SHEHREYAR KHAN', phone: '923192304081', fee: 0 },
-      { id: 'm21', name: 'ABDUL BASIT', phone: '923169877852', fee: 0 },
-      { id: 'm22', name: 'ZAIN UL ABIDEEN', phone: '923363535935', fee: 0 }
+      { id: 'm1', name: 'M. ISMAIL', phone: '923459170297', fee: 200 },
+      { id: 'm2', name: 'AWAIS KHAN', phone: '923369088299', fee: 200 },
+      { id: 'm3', name: 'HAMZA KHAN', phone: '923326049191', fee: 200 },
+      { id: 'm4', name: 'ZAHID ULLAH', phone: '923349172519', fee: 200 },
+      { id: 'm5', name: 'INAM ULLAH', phone: '923189477983', fee: 200 },
+      { id: 'm6', name: 'UMAR FAROOQ', phone: '923459043051', fee: 200 },
+      { id: 'm7', name: 'UMAR NASIR', phone: '923159171320', fee: 200 },
+      { id: 'm8', name: 'M.SADIQ', phone: '923339411845', fee: 200 },
+      { id: 'm9', name: 'SHOAIB ALI', phone: '923161900154', fee: 200 },
+      { id: 'm10', name: 'ZIA ULLAH SHAH', phone: '923339406265', fee: 200 },
+      { id: 'm11', name: 'ATTA ULLAH SHAH', phone: '923459175526', fee: 200 },
+      { id: 'm12', name: 'AMIR ULLAH SHAH', phone: '923469070354', fee: 200 },
+      { id: 'm13', name: 'KALEEM ULLAH SHAH', phone: '923348468181', fee: 200 },
+      { id: 'm14', name: 'AIZAZ AHMAD', phone: '923139534043', fee: 200 },
+      { id: 'm15', name: 'ZARAK KHAN', phone: '923366354104', fee: 200 },
+      { id: 'm16', name: 'AHMAD SHAH', phone: '923194854451', fee: 200 },
+      { id: 'm17', name: 'INAYAT UR REHMAN', phone: '923129434315', fee: 200 },
+      { id: 'm18', name: 'MOHSIN KHAN', phone: '923359329969', fee: 200 },
+      { id: 'm19', name: 'SHAHZEB KHALIL', phone: '923359329203', fee: 200 },
+      { id: 'm20', name: 'SHEHREYAR KHAN', phone: '923192304081', fee: 200 },
+      { id: 'm21', name: 'ABDUL BASIT', phone: '923169877852', fee: 200 },
+      { id: 'm22', name: 'ZAIN UL ABIDEEN', phone: '923363535935', fee: 200 }
     ];
 
     let appData = {
@@ -722,12 +748,12 @@
         const isPaid = paidIds.has(m.id);
         const msg = 'Assalam o Alaikum ' + m.name + ', Mula Baba Nawasi Family Fund ki ' + formatMonth(selectedMonth) + ' ki wasooli baqaya hai. Meharbani farma kar ada kar dein. Shukriya.';
         const wa = (!isPaid && m.phone) ? `<a class="btn btn-gold btn-sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${encodeURIComponent(String(m.phone).replace(/\D/g, ''))}?text=${encodeURIComponent(msg)}">WhatsApp</a>` : '';
-        const delBtn = wa + (currentRole === 'admin' ? `<button class="btn btn-danger" onclick="deleteMember('${m.id}')">Delete</button>` : '');
+        const delBtn = wa + (currentRole === 'admin' ? `<button class="btn btn-light btn-sm" onclick="openMemberModal('${m.id}')">Edit</button><button class="btn btn-danger" onclick="deleteMember('${m.id}')">Delete</button>` : '');
         return `
           <div class="member-item ${isPaid ? 'paid' : 'unpaid'}">
             <div>
-              <div class="member-name">${esc(m.name)}</div>
-              <div class="member-sub ltr">${esc(m.phone || '')}</div>
+              <div class="member-name" style="cursor:pointer;text-decoration:underline dotted;" onclick="openMemberLedger('${m.id}')">${esc(m.name)}</div>
+              <div class="member-sub ltr">${esc(m.phone || '')}${pastDueText(m)}</div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
               <span class="badge ${isPaid ? 'badge-paid' : 'badge-unpaid'}">${isPaid ? 'Ada • ' + esc(methodsFor(m.id)) : 'Baqaya'}</span>
@@ -749,12 +775,12 @@
         Object.keys(tot).map(k => esc(k) + ': <span class="ltr">Rs. ' + tot[k].toLocaleString() + '</span>').join('<br>') + '</div>';
       wrap.innerHTML = summary + list.map(p => {
         const m = appData.members.find(x => x.id === p.memberId);
-        const delBtn = currentRole === 'admin' ? `<button class="btn btn-danger" onclick="deletePayment('${p.id}')">Delete</button>` : '';
+        const delBtn = '<div style="display:flex;gap:6px;flex-wrap:wrap;"><button class="btn btn-gold btn-sm" onclick="openReceipt(\'' + p.id + '\')">Raseed</button>' + (currentRole === 'admin' ? '<button class="btn btn-light btn-sm" onclick="openPaymentModal(\'' + p.id + '\')">Edit</button><button class="btn btn-danger" onclick="deletePayment(\'' + p.id + '\')">Delete</button>' : '') + '</div>';
         return `
           <div class="member-item paid">
             <div>
               <div class="member-name">${esc(m ? m.name : 'Member')}</div>
-              <div class="member-sub ltr">${esc(p.date || '')} • Rs. ${Number(p.amount).toLocaleString()} • <strong>${esc(methodLabel(p))}</strong></div>
+              <div class="member-sub ltr">${esc(p.date || '')} • Rs. ${Number(p.amount).toLocaleString()} • <strong>${esc(methodLabel(p))}</strong> • ${receiptNo(p)}${esc(entryInfo(p))}</div>
             </div>
             ${delBtn}
           </div>`;
@@ -774,7 +800,7 @@
           <div class="member-item unpaid">
             <div>
               <div class="member-name">${esc(e.title)}</div>
-              <div class="member-sub ltr">${esc(e.date || '')} • Rs. ${Number(e.amount).toLocaleString()}</div>
+              <div class="member-sub ltr">${esc(e.date || '')} • Rs. ${Number(e.amount).toLocaleString()}${esc(entryInfo(e))}</div>
             </div>
             ${delBtn}
           </div>`;
@@ -829,6 +855,7 @@
           <td class="ltr">${esc(m.phone || '')}</td>
           <td>${status}</td>
           <td>${esc(methodsFor(m.id)) || '-'}</td>
+          <td>${esc(byFor(m.id)) || '-'}</td>
           <td class="ltr">Rs. ${amt.toLocaleString()}</td>
         </tr>`;
       }).join('');
@@ -839,7 +866,8 @@
           <td>${esc(e.title)}</td>
           <td class="ltr">${esc(e.date || '')}</td>
           <td class="ltr">Rs. ${Number(e.amount || 0).toLocaleString()}</td>
-        </tr>`).join('') || '<tr><td colspan="4" style="text-align:center;">Is mahine koi kharcha nahi.</td></tr>';
+          <td>${esc(e.by || '-')}</td>
+        </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;">Is mahine koi kharcha nahi.</td></tr>';
 
       document.getElementById('printArea').innerHTML = `
         <div class="pdf-title">
@@ -862,12 +890,12 @@
         </table>
         <h3 style="margin:16px 0 6px;">Members Status</h3>
         <table class="pdf-table">
-          <tr><th>#</th><th>Name</th><th>Phone</th><th>Status</th><th>Tareeqa</th><th>Ada Amount</th></tr>
+          <tr><th>#</th><th>Name</th><th>Phone</th><th>Status</th><th>Tareeqa</th><th>Wasool karne wala</th><th>Ada Amount</th></tr>
           ${memberRows}
         </table>
         <h3 style="margin:16px 0 6px;">Is Maah ke Ikhrajat</h3>
         <table class="pdf-table">
-          <tr><th>#</th><th>Tafseel</th><th>Date</th><th>Amount</th></tr>
+          <tr><th>#</th><th>Tafseel</th><th>Date</th><th>Amount</th><th>Entry</th></tr>
           ${expRows}
         </table>
       `;
@@ -897,26 +925,113 @@
       if (!silent) showToast(added ? added + ' members add ho gaye!' : 'Tamam members pehle se maujood hain.');
     }
 
-    function openMemberModal() {
+    function monthsRange(endYm) {
+      const start = appData.payments.reduce((a, p) => (!a || p.month < a) ? p.month : a, null);
+      if (!start) return [endYm];
+      const out = [];
+      let [y, mo] = start.split('-').map(Number);
+      while (out.length < 60) {
+        const ym = y + '-' + String(mo).padStart(2, '0');
+        if (ym > endYm) break;
+        out.push(ym);
+        mo++; if (mo > 12) { mo = 1; y++; }
+      }
+      return out;
+    }
+    function paidAmt(id, ym) {
+      return appData.payments.filter(p => p.memberId === id && p.month === ym).reduce((a, p) => a + Number(p.amount || 0), 0);
+    }
+    function isPaidMonth(m, ym) { const a = paidAmt(m.id, ym); return a > 0 && a >= Number(m.fee || 0); }
+    function memberMonths(m, endYm) { return monthsRange(endYm).filter(ym => !m.since || ym >= m.since); }
+    function dueFor(m, endYm) {
+      const months = memberMonths(m, endYm).filter(ym => !isPaidMonth(m, ym));
+      const fee = Number(m.fee || 0);
+      const amount = fee > 0 ? months.reduce((a, ym) => a + Math.max(0, fee - paidAmt(m.id, ym)), 0) : 0;
+      return { months, amount };
+    }
+    function pastDueText(m) {
+      const d = dueFor(m, selectedMonth);
+      const prev = d.months.filter(ym => ym < selectedMonth);
+      if (!prev.length) return '';
+      const fee = Number(m.fee || 0);
+      const amt = fee > 0 ? prev.reduce((a, ym) => a + Math.max(0, fee - paidAmt(m.id, ym)), 0) : 0;
+      return ' • Pichhle baqaya: ' + prev.length + ' mahine' + (amt ? ' (Rs. ' + amt.toLocaleString() + ')' : '');
+    }
+
+    function openMemberLedger(id) {
+      const m = appData.members.find(x => x.id === id);
+      if (!m) return;
+      const months = memberMonths(m, selectedMonth).slice().reverse();
+      let total = 0;
+      const rows = months.map(ym => {
+        const a = paidAmt(id, ym); total += a;
+        const st = isPaidMonth(m, ym) ? 'Ada' : (a > 0 ? 'Qist' : 'Baqaya');
+        const col = st === 'Ada' ? 'var(--emerald, #047857)' : '#b91c1c';
+        return `<tr><td>${formatMonth(ym)}</td><td style="color:${col};font-weight:800;">${st}</td><td class="ltr">Rs. ${a.toLocaleString()}</td><td>${esc(methodsFor(id, ym)) || '-'}</td></tr>`;
+      }).join('') || '<tr><td colspan="4" style="text-align:center;">Abhi koi record nahi.</td></tr>';
+      const d = dueFor(m, selectedMonth);
       openModal(`
-        <h3 style="margin:0 0 12px;">Naya Member Shamil Karein</h3>
-        <div class="field"><label>Member Name</label><input id="mName" type="text" placeholder="Naam likhein" /></div>
-        <div class="field"><label>WhatsApp / Phone</label><input id="mPhone" class="ltr" type="text" placeholder="923001234567" /></div>
-        <div class="field"><label>Mahana Fee (Rs.) - 0 = jo bhi ada ho</label><input id="mFee" class="ltr" type="number" value="0" /></div>
+        <h3 style="margin:0 0 4px;">${esc(m.name)}</h3>
+        <div class="ltr" style="color:var(--muted);font-size:13px;margin-bottom:10px;">${esc(m.phone || '')}</div>
+        <div style="font-weight:800;font-size:14px;margin-bottom:10px;line-height:1.8;">
+          Kul wasool: <span class="ltr">Rs. ${total.toLocaleString()}</span><br>
+          Baqaya mahine: ${d.months.length}${d.amount ? ' (<span class="ltr">Rs. ' + d.amount.toLocaleString() + '</span>)' : ''}
+        </div>
+        <div style="max-height:46vh;overflow:auto;">
+          <table class="pdf-table" style="width:100%;font-size:13px;">
+            <tr><th>Maah</th><th>Status</th><th>Amount</th><th>Tareeqa</th></tr>${rows}
+          </table>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:12px;"><button class="btn btn-light" style="flex:1" onclick="closeModal()">Band</button></div>
+      `);
+    }
+
+    function openDueList() {
+      const list = appData.members.map(m => ({ m, d: dueFor(m, selectedMonth) })).filter(x => x.d.months.length)
+        .sort((a, b) => b.d.months.length - a.d.months.length);
+      const total = list.reduce((a, x) => a + x.d.amount, 0);
+      const rows = list.map(({ m, d }) => {
+        const names = d.months.map(formatMonth).join(', ');
+        const msg = 'Assalam o Alaikum ' + m.name + ', Mula Baba Nawasi Family Fund ki in mahinon ki wasooli baqaya hai: ' + names + (d.amount ? ' (Kul Rs. ' + d.amount.toLocaleString() + ')' : '') + '. Meharbani farma kar ada kar dein. Shukriya.';
+        const wa = m.phone ? `<a class="btn btn-gold btn-sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${encodeURIComponent(String(m.phone).replace(/\D/g, ''))}?text=${encodeURIComponent(msg)}">WhatsApp</a>` : '';
+        return `<div class="member-item unpaid"><div><div class="member-name">${esc(m.name)}</div><div class="member-sub">${d.months.length} mahine${d.amount ? ' • <span class="ltr">Rs. ' + d.amount.toLocaleString() + '</span>' : ''}</div></div>${wa}</div>`;
+      }).join('') || '<div class="card" style="text-align:center;">Kisi ka koi baqaya nahi. Mashallah!</div>';
+      openModal(`
+        <h3 style="margin:0 0 4px;">Kul Baqaya (${formatMonth(selectedMonth)} tak)</h3>
+        <div style="font-weight:800;font-size:14px;margin-bottom:10px;">Baqaya members: ${list.length}${total ? ' • <span class="ltr">Rs. ' + total.toLocaleString() + '</span>' : ''}</div>
+        <div style="max-height:56vh;overflow:auto;">${rows}</div>
+        <div style="display:flex;gap:8px;margin-top:12px;"><button class="btn btn-light" style="flex:1" onclick="closeModal()">Band</button></div>
+      `);
+    }
+
+    function openMemberModal(id) {
+      const m = id ? appData.members.find(x => x.id === id) : null;
+      openModal(`
+        <h3 style="margin:0 0 12px;">${m ? 'Member Edit Karein' : 'Naya Member Shamil Karein'}</h3>
+        <div class="field"><label>Member Name</label><input id="mName" type="text" value="${esc(m ? m.name : '')}" placeholder="Naam likhein" /></div>
+        <div class="field"><label>WhatsApp / Phone</label><input id="mPhone" class="ltr" type="text" value="${esc(m ? (m.phone || '') : '')}" placeholder="923001234567" /></div>
+        <div class="field"><label>Mahana Fee (Rs.) - kam karni ho to yahan badlein</label><input id="mFee" class="ltr" type="number" value="${m ? Number(m.fee || 0) : DEFAULT_FEE}" /></div>
         <div style="display:flex;gap:8px;">
-          <button class="btn btn-primary" onclick="saveMember()">Save</button>
+          <button class="btn btn-primary" onclick="saveMember('${m ? m.id : ''}')">Save</button>
           <button class="btn btn-light" onclick="closeModal()">Band</button>
         </div>
       `);
     }
-    function saveMember() {
+    function saveMember(id) {
       const name = document.getElementById('mName').value.trim();
       const phone = document.getElementById('mPhone').value.trim();
       const fee = Number(document.getElementById('mFee').value || 0);
       if (!name) return showToast('Naam likhein!');
-      appData.members.push({ id: 'm' + Date.now(), name, phone, fee });
-      saveData(); closeModal(); renderAll(); showToast('Member shamil ho gaya!');
+      if (id) {
+        const m = appData.members.find(x => x.id === id);
+        if (!m) return;
+        m.name = name; m.phone = phone; m.fee = fee;
+      } else {
+        appData.members.push({ id: 'm' + Date.now(), name, phone, fee, since: selectedMonth });
+      }
+      saveData(); closeModal(); renderAll(); showToast(id ? 'Member update ho gaya!' : 'Member shamil ho gaya!');
     }
+
     function deleteMember(id) {
       if (!confirm('Is member aur is ki wasooliyan delete karein?')) return;
       appData.members = appData.members.filter(m => m.id !== id);
@@ -924,21 +1039,28 @@
       saveData(); renderAll(); showToast('Member delete ho gaya!');
     }
 
-    function openPaymentModal() {
-      const opts = appData.members.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+    let editingPaymentId = null;
+    function feeDefaultFor(id) {
+      const m = appData.members.find(x => x.id === id);
+      const fee = Number(m && m.fee) || DEFAULT_FEE;
+      const rem = fee - (id ? paidAmt(id, selectedMonth) : 0);
+      return rem > 0 ? rem : fee;
+    }
+    function fillFee() {
+      if (editingPaymentId) return;
+      document.getElementById('pAmount').value = feeDefaultFor(document.getElementById('pMember').value);
+    }
+    function openPaymentModal(id) {
+      const p = id ? appData.payments.find(x => x.id === id) : null;
+      editingPaymentId = p ? p.id : null;
+      const opts = appData.members.map(m => `<option value="${m.id}" ${p && p.memberId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+      const mopts = Object.keys(METHODS).map(k => `<option value="${k}" ${p && p.method === k ? 'selected' : ''}>${METHODS[k]}</option>`).join('');
       openModal(`
-        <h3 style="margin:0 0 12px;">Nayi Wasooli Darj Karein</h3>
-        <div class="field"><label>Member</label><select id="pMember">${opts}</select></div>
-        <div class="field"><label>Amount (Rs.)</label><input id="pAmount" class="ltr" type="number" placeholder="2000" /></div>
-        <div class="field"><label>Ada karne ka tareeqa</label>
-          <select id="pMethod">
-            <option value="cash">Cash</option>
-            <option value="easypaisa">Easypaisa</option>
-            <option value="jazzcash">JazzCash</option>
-            <option value="bank">Bank Transfer</option>
-          </select>
-        </div>
-        <div class="field"><label>Date</label><input id="pDate" class="ltr" type="date" value="${getToday()}" /></div>
+        <h3 style="margin:0 0 12px;">${p ? 'Wasooli Edit Karein' : 'Nayi Wasooli Darj Karein'}</h3>
+        <div class="field"><label>Member</label><select id="pMember" onchange="fillFee()">${opts}</select></div>
+        <div class="field"><label>Amount (Rs.)</label><input id="pAmount" class="ltr" type="number" placeholder="200" value="${p ? Number(p.amount) : feeDefaultFor(appData.members[0] && appData.members[0].id)}" /></div>
+        <div class="field"><label>Ada karne ka tareeqa</label><select id="pMethod">${mopts}</select></div>
+        <div class="field"><label>Date</label><input id="pDate" class="ltr" type="date" value="${esc(p ? p.date : getToday())}" /></div>
         <div style="display:flex;gap:8px;">
           <button class="btn btn-primary" onclick="savePayment()">Save</button>
           <button class="btn btn-light" onclick="closeModal()">Band</button>
@@ -951,10 +1073,62 @@
       const date = document.getElementById('pDate').value || getToday();
       const method = document.getElementById('pMethod').value;
       if (!memberId || amount <= 0) return showToast('Amount sahi likhein!');
+      const mm = appData.members.find(x => x.id === memberId);
+      const mfee = Number(mm && mm.fee || 0);
+      if (mfee > 0 && amount > mfee && !confirm('Amount (Rs. ' + amount + ') fee (Rs. ' + mfee + ') se zyada hai. Phir bhi darj karein?')) return;
+      if (editingPaymentId) {
+        const p = appData.payments.find(x => x.id === editingPaymentId);
+        if (!p) return;
+        p.memberId = memberId; p.amount = amount; p.method = method; p.date = date;
+        editingPaymentId = null;
+        saveData(); closeModal(); renderAll(); showToast('Wasooli update ho gayi!');
+        return;
+      }
       if (getPaidIds().has(memberId) && !confirm('Is member ki is maah wasooli pehle se darj hai. Phir bhi nayi wasooli darj karein?')) return;
-      appData.payments.push({ id: 'p' + Date.now(), memberId, amount, method, date, month: selectedMonth });
-      saveData(); closeModal(); renderAll(); showToast('Wasooli darj ho gayi!');
+      const p = { id: 'p' + Date.now(), no: ++appData.settings.receiptSeq, memberId, amount, method, date, month: selectedMonth, by: currentRole === 'admin' ? 'Admin' : 'Collector', at: Date.now() };
+      appData.payments.push(p);
+      saveData(); renderAll(); openReceipt(p.id);
     }
+
+    function receiptNo(p) { return 'R-' + String(p.no || 0).padStart(4, '0'); }
+    function receiptText(p) {
+      const m = appData.members.find(x => x.id === p.memberId) || { name: 'Member', fee: 0 };
+      const paid = paidAmt(p.memberId, p.month);
+      const fee = Number(m.fee || 0);
+      const st = fee > 0 && paid < fee ? 'Is maah baqaya: Rs. ' + (fee - paid).toLocaleString() : 'Is maah ki wasooli mukammal.';
+      return 'Mula Baba Nawasi - Family Fund\nWASOOLI RASEED\n\n' +
+        'Raseed No: ' + receiptNo(p) + '\n' +
+        'Tareekh: ' + (p.date || '') + '\n' +
+        'Member: ' + m.name + '\n' +
+        'Maah: ' + formatMonth(p.month) + '\n' +
+        'Amount: Rs. ' + Number(p.amount).toLocaleString() + '\n' +
+        'Tareeqa: ' + methodLabel(p) + '\n' +
+        (p.by ? 'Wasool karne wala: ' + p.by + '\n' : '') +
+        st + '\n\nShukriya!';
+    }
+    function openReceipt(id) {
+      const p = appData.payments.find(x => x.id === id);
+      if (!p) return;
+      const m = appData.members.find(x => x.id === p.memberId);
+      const txt = receiptText(p);
+      const wa = (m && m.phone) ? `<a class="btn btn-gold" style="text-decoration:none;flex:1;text-align:center;" target="_blank" rel="noopener" href="https://wa.me/${encodeURIComponent(String(m.phone).replace(/\D/g, ''))}?text=${encodeURIComponent(txt)}">WhatsApp par bhejein</a>` : '';
+      openModal(`
+        <h3 style="margin:0 0 10px;">Wasooli Raseed</h3>
+        <textarea id="rcptText" readonly style="width:100%;min-height:230px;border:1px solid #d4d4d8;border-radius:10px;padding:10px;font-family:inherit;direction:ltr;text-align:left;">${esc(txt)}</textarea>
+        <div style="display:flex;gap:8px;margin-top:10px;">
+          ${wa}
+          <button class="btn btn-primary" style="flex:1" onclick="copyReceipt()">Copy</button>
+          <button class="btn btn-light" onclick="closeModal()">Band</button>
+        </div>
+      `);
+    }
+    function copyReceipt() {
+      const el = document.getElementById('rcptText');
+      el.select();
+      try { navigator.clipboard.writeText(el.value); } catch (e) { document.execCommand('copy'); }
+      showToast('Raseed copy ho gayi!');
+    }
+
     function deletePayment(id) {
       if (!confirm('Wasooli delete karein?')) return;
       appData.payments = appData.payments.filter(p => p.id !== id);
@@ -978,7 +1152,7 @@
       const amount = Number(document.getElementById('eAmount').value || 0);
       const date = document.getElementById('eDate').value || getToday();
       if (!title || amount <= 0) return showToast('Tafseel aur amount likhein!');
-      appData.expenses.push({ id: 'e' + Date.now(), title, amount, date, month: selectedMonth });
+      appData.expenses.push({ id: 'e' + Date.now(), title, amount, date, month: selectedMonth, by: currentRole === 'admin' ? 'Admin' : 'Collector', at: Date.now() });
       saveData(); closeModal(); renderAll(); showToast('Kharcha darj ho gaya!');
     }
     function deleteExpense(id) {
