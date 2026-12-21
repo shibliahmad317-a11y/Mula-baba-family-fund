@@ -262,7 +262,7 @@
       font-weight: 800;
     }
 
-    .bottom-nav { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+    .bottom-nav { direction: ltr; padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
     .app-header { padding-top: calc(14px + env(safe-area-inset-top)); }
     button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
     /* Forms & Modals */
@@ -489,6 +489,7 @@
       if (!st.adminHash) st.adminHash = hashPin(DEFAULT_PIN_ADMIN);
       if (!st.collectorHash) st.collectorHash = hashPin(DEFAULT_PIN_COL);
       st.openingBalance = Number(st.openingBalance || 0);
+      if (st.startMonth === undefined) st.startMonth = '2026-11';
       d.settings = st;
       ['members', 'payments', 'expenses'].forEach(k => { if (!Array.isArray(d[k])) d[k] = []; });
       let seq = Number(st.receiptSeq || 0);
@@ -496,7 +497,7 @@
       d.payments.forEach(p => { if (!p.no) p.no = ++seq; });
       st.receiptSeq = seq;
       if (!st.feeMigrated) {
-        d.members.forEach(m => { m.fee = DEFAULT_FEE; });
+        d.members.forEach(m => { m.fee = DEFAULT_FEE; delete m.fees; });
         st.feeMigrated = true;
       }
       return d;
@@ -506,7 +507,7 @@
       appData.payments.filter(p => p.month === selectedMonth).forEach(p => {
         sums[p.memberId] = (sums[p.memberId] || 0) + Number(p.amount || 0);
       });
-      return new Set(appData.members.filter(m => (sums[m.id] || 0) > 0 && (sums[m.id] || 0) >= Number(m.fee || 0)).map(m => m.id));
+      return new Set(activeMembers().filter(m => (sums[m.id] || 0) > 0 && (sums[m.id] || 0) >= feeAt(m, selectedMonth)).map(m => m.id));
     }
     function monthOpening() {
       const o = Number(appData.settings.openingBalance || 0);
@@ -530,6 +531,31 @@
         const l = methodLabel(p); t[l] = (t[l] || 0) + Number(p.amount || 0);
       });
       return t;
+    }
+    function activeMembers() { return appData.members.filter(m => m.active !== false); }
+    function feeAt(m, ym) {
+      const arr = (m.fees && m.fees.length) ? m.fees : [{ from: '0000-00', fee: Number(m.fee || 0) }];
+      let f = arr[0].fee;
+      arr.forEach(x => { if (x.from <= ym) f = x.fee; });
+      return Number(f || 0);
+    }
+    function monthOptions(sel) {
+      const start = appData.settings.startMonth || sel || getCurrentMonth();
+      let [y, mo] = start.split('-').map(Number);
+      const out = [];
+      while (y < 2036) {
+        out.push(y + '-' + String(mo).padStart(2, '0'));
+        mo++; if (mo > 12) { mo = 1; y++; }
+      }
+      if (sel && !out.includes(sel)) out.push(sel);
+      out.sort();
+      return out.map(ym => `<option value="${ym}" ${ym === sel ? 'selected' : ''}>${formatMonth(ym)}</option>`).join('');
+    }
+    function cleanPhone(v) {
+      let d = String(v || '').replace(/\D/g, '');
+      if (d.startsWith('0092')) d = d.slice(2);
+      if (/^03\d{9}$/.test(d)) d = '92' + d.slice(1);
+      return d;
     }
     function entryInfo(x) {
       if (!x.by) return '';
@@ -692,7 +718,10 @@
     function changeMonth(delta) {
       const [y, m] = selectedMonth.split('-').map(Number);
       const d = new Date(y, m - 1 + delta, 1);
-      selectedMonth = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+      const next = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+      const st = appData.settings.startMonth;
+      if (st && next < st) return showToast('Fund ' + formatMonth(st) + ' se shuru hua hai.');
+      selectedMonth = next;
       renderAll();
     }
 
@@ -724,9 +753,9 @@
       document.getElementById('statOpening').textContent = opening.toLocaleString();
       document.getElementById('statTotalIn').textContent = totalIn.toLocaleString();
       document.getElementById('statTotalOut').textContent = totalOut.toLocaleString();
-      document.getElementById('statMembers').textContent = appData.members.length;
+      document.getElementById('statMembers').textContent = activeMembers().length;
       document.getElementById('statPaidCount').textContent = paidIds.size;
-      document.getElementById('statUnpaidCount').textContent = Math.max(0, appData.members.length - paidIds.size);
+      document.getElementById('statUnpaidCount').textContent = Math.max(0, activeMembers().length - paidIds.size);
       document.getElementById('statMonthExp').textContent = monthExp.toLocaleString();
       const lb = Number(appData.settings.lastBackup || 0);
       const hasData = appData.payments.length > 0 || appData.expenses.length > 0;
@@ -737,6 +766,7 @@
       const wrap = document.getElementById('membersList');
       const paidIds = getPaidIds();
       const list = appData.members.filter(m => {
+        if (m.active === false) return memberFilter === 'all';
         const isPaid = paidIds.has(m.id);
         if (memberFilter === 'paid') return isPaid;
         if (memberFilter === 'unpaid') return !isPaid;
@@ -749,16 +779,16 @@
       wrap.innerHTML = list.map(m => {
         const isPaid = paidIds.has(m.id);
         const msg = 'Assalam o Alaikum ' + m.name + ', Mula Baba Nawasi Family Fund ki ' + formatMonth(selectedMonth) + ' ki wasooli baqaya hai. Meharbani farma kar ada kar dein. Shukriya.';
-        const wa = (!isPaid && m.phone) ? `<a class="btn btn-gold btn-sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${encodeURIComponent(String(m.phone).replace(/\D/g, ''))}?text=${encodeURIComponent(msg)}">WhatsApp</a>` : '';
+        const wa = (!isPaid && m.phone && m.active !== false) ? `<a class="btn btn-gold btn-sm" style="text-decoration:none" target="_blank" rel="noopener" href="https://wa.me/${encodeURIComponent(String(m.phone).replace(/\D/g, ''))}?text=${encodeURIComponent(msg)}">WhatsApp</a>` : '';
         const delBtn = wa + (currentRole === 'admin' ? `<button class="btn btn-light btn-sm" onclick="openMemberModal('${m.id}')">Edit</button><button class="btn btn-danger" onclick="deleteMember('${m.id}')">Delete</button>` : '');
         return `
-          <div class="member-item ${isPaid ? 'paid' : 'unpaid'}">
+          <div class="member-item ${m.active === false ? '' : (isPaid ? 'paid' : 'unpaid')}">
             <div>
               <div class="member-name" style="cursor:pointer;text-decoration:underline dotted;" onclick="openMemberLedger('${m.id}')">${esc(m.name)}</div>
               <div class="member-sub ltr">${esc(m.phone || '')}${pastDueText(m)}</div>
             </div>
             <div style="display:flex;align-items:center;gap:6px;">
-              <span class="badge ${isPaid ? 'badge-paid' : 'badge-unpaid'}">${isPaid ? 'Ada • ' + esc(methodsFor(m.id)) : 'Baqaya'}</span>
+              <span class="badge ${m.active === false ? '' : (isPaid ? 'badge-paid' : 'badge-unpaid')}">${m.active === false ? 'Band' : (isPaid ? 'Ada • ' + esc(methodsFor(m.id)) : 'Baqaya')}</span>
               ${delBtn}
             </div>
           </div>`;
@@ -818,8 +848,8 @@
       const txt =
         `Mula Baba Nawasi - Family Fund\n` +
         `Maah: ${formatMonth(selectedMonth)}\n` +
-        `Kul Members: ${appData.members.length}\n` +
-        `Ada: ${paidIds.size} | Baqaya: ${Math.max(0, appData.members.length - paidIds.size)}\n` +
+        `Kul Members: ${activeMembers().length}\n` +
+        `Ada: ${paidIds.size} | Baqaya: ${Math.max(0, activeMembers().length - paidIds.size)}\n` +
         `Opening Balance: Rs. ${opening.toLocaleString()}\n` +
         `Is Maah Wasooli: Rs. ${monthIn.toLocaleString()}\n` +
         Object.entries(methodTotals()).map(([k, v]) => `   - ${k}: Rs. ${v.toLocaleString()}\n`).join('') +
@@ -839,8 +869,9 @@
       const used = [...new Set([...appData.payments.map(p => p.month), ...appData.expenses.map(e => e.month)])].filter(Boolean).sort();
       if (!used.length) return showToast('Abhi koi record nahi, PDF nahi ban sakti.');
       const months = [];
-      let [y, mo] = used[0].split('-').map(Number);
-      const last = used[used.length - 1];
+      const stM = appData.settings.startMonth;
+      let [y, mo] = ((stM && stM < used[0]) ? stM : used[0]).split('-').map(Number);
+      const last = used[used.length - 1] > getCurrentMonth() ? used[used.length - 1] : getCurrentMonth();
       while (months.length < 120) {
         const ym = y + '-' + String(mo).padStart(2, '0');
         if (ym > last) break;
@@ -862,14 +893,14 @@
       const R = (n) => 'Rs. ' + Number(n).toLocaleString();
       const sumRows = data.map(d => `<tr><td>${formatMonth(d.ym)}</td><td class="ltr">${R(d.open)}</td><td class="ltr">${R(d.inn)}</td><td class="ltr">${R(d.out)}</td><td class="ltr"><strong>${R(d.close)}</strong></td>${mCols.map(k => `<td class="ltr">${d.by[k] ? R(d.by[k]) : '-'}</td>`).join('')}</tr>`).join('');
       const sumFoot = `<tr><th>Kul</th><th></th><th class="ltr">${R(tIn)}</th><th class="ltr">${R(tOut)}</th><th class="ltr">${R(run)}</th>${mCols.map(k => `<th class="ltr">${R(mTot[k])}</th>`).join('')}</tr>`;
-      const matrixRows = appData.members.map((m, i) => {
+      const matrixRows = appData.members.filter(m => m.active !== false || appData.payments.some(p => p.memberId === m.id)).map((m, i) => {
         let total = 0;
         const cells = months.map(ym => {
           if (m.since && ym < m.since) return '<td>-</td>';
           const a = paidAmt(m.id, ym); total += a;
-          return `<td class="ltr"${isPaidMonth(m, ym) ? '' : ' style="background:#fee2e2;"'}>${a ? a.toLocaleString() : '-'}</td>`;
+          return `<td class="ltr"${(isPaidMonth(m, ym) || m.active === false) ? '' : ' style="background:#fee2e2;"'}>${a ? a.toLocaleString() : '-'}</td>`;
         }).join('');
-        return `<tr><td>${i + 1}</td><td>${esc(m.name)}</td>${cells}<td class="ltr"><strong>${total.toLocaleString()}</strong></td></tr>`;
+        return `<tr><td>${i + 1}</td><td>${esc(m.name)}${m.active === false ? ' (band)' : ''}</td>${cells}<td class="ltr"><strong>${total.toLocaleString()}</strong></td></tr>`;
       }).join('');
       const exps = appData.expenses.slice().sort((a, b) => (a.month + (a.date || '')).localeCompare(b.month + (b.date || '')));
       const expRows = exps.map((e, i) => `<tr><td>${i + 1}</td><td>${formatMonth(e.month)}</td><td>${esc(e.title)}</td><td class="ltr">${esc(e.date || '')}</td><td class="ltr">${R(e.amount)}</td><td>${esc(e.by || '-')}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;">Koi kharcha nahi.</td></tr>';
@@ -922,7 +953,7 @@
     }
 
     function monthsRange(endYm) {
-      const start = appData.payments.reduce((a, p) => (!a || p.month < a) ? p.month : a, null);
+      const start = appData.settings.startMonth || appData.payments.reduce((a, p) => (!a || p.month < a) ? p.month : a, null);
       if (!start) return [endYm];
       const out = [];
       let [y, mo] = start.split('-').map(Number);
@@ -937,27 +968,25 @@
     function paidAmt(id, ym) {
       return appData.payments.filter(p => p.memberId === id && p.month === ym).reduce((a, p) => a + Number(p.amount || 0), 0);
     }
-    function isPaidMonth(m, ym) { const a = paidAmt(m.id, ym); return a > 0 && a >= Number(m.fee || 0); }
+    function isPaidMonth(m, ym) { const a = paidAmt(m.id, ym); return a > 0 && a >= feeAt(m, ym); }
     function memberMonths(m, endYm) { return monthsRange(endYm).filter(ym => !m.since || ym >= m.since); }
     function dueFor(m, endYm) {
-      const months = memberMonths(m, endYm).filter(ym => !isPaidMonth(m, ym));
-      const fee = Number(m.fee || 0);
-      const amount = fee > 0 ? months.reduce((a, ym) => a + Math.max(0, fee - paidAmt(m.id, ym)), 0) : 0;
+      const months = m.active === false ? [] : memberMonths(m, endYm).filter(ym => !isPaidMonth(m, ym));
+      const amount = months.reduce((a, ym) => a + Math.max(0, feeAt(m, ym) - paidAmt(m.id, ym)), 0);
       return { months, amount };
     }
     function pastDueText(m) {
       const d = dueFor(m, selectedMonth);
       const prev = d.months.filter(ym => ym < selectedMonth);
       if (!prev.length) return '';
-      const fee = Number(m.fee || 0);
-      const amt = fee > 0 ? prev.reduce((a, ym) => a + Math.max(0, fee - paidAmt(m.id, ym)), 0) : 0;
+      const amt = prev.reduce((a, ym) => a + Math.max(0, feeAt(m, ym) - paidAmt(m.id, ym)), 0);
       return ' • Pichhle baqaya: ' + prev.length + ' mahine' + (amt ? ' (Rs. ' + amt.toLocaleString() + ')' : '');
     }
 
     function openMemberLedger(id) {
       const m = appData.members.find(x => x.id === id);
       if (!m) return;
-      const months = memberMonths(m, selectedMonth).slice().reverse();
+      const months = memberMonths(m, selectedMonth).filter(ym => m.active !== false || paidAmt(id, ym) > 0).reverse();
       let total = 0;
       const rows = months.map(ym => {
         const a = paidAmt(id, ym); total += a;
@@ -1006,7 +1035,8 @@
         <h3 style="margin:0 0 12px;">${m ? 'Member Edit Karein' : 'Naya Member Shamil Karein'}</h3>
         <div class="field"><label>Member Name</label><input id="mName" type="text" value="${esc(m ? m.name : '')}" placeholder="Naam likhein" /></div>
         <div class="field"><label>WhatsApp / Phone</label><input id="mPhone" class="ltr" type="text" value="${esc(m ? (m.phone || '') : '')}" placeholder="923001234567" /></div>
-        <div class="field"><label>Mahana Fee (Rs.) - kam karni ho to yahan badlein</label><input id="mFee" class="ltr" type="number" value="${m ? Number(m.fee || 0) : DEFAULT_FEE}" /></div>
+        <div class="field"><label>Mahana Fee (Rs.)${m ? ' - badli hui fee ' + formatMonth(selectedMonth) + ' se lagu hogi' : ''}</label><input id="mFee" class="ltr" type="number" value="${m ? feeAt(m, selectedMonth) : DEFAULT_FEE}" /></div>
+        ${m ? `<div class="field"><label>Status</label><select id="mActive"><option value="1" ${m.active !== false ? 'selected' : ''}>Chalu</option><option value="0" ${m.active === false ? 'selected' : ''}>Band (hisaab mehfooz, baqaya mein nahi ginega)</option></select></div>` : ''}
         <div style="display:flex;gap:8px;">
           <button class="btn btn-primary" onclick="saveMember('${m ? m.id : ''}')">Save</button>
           <button class="btn btn-light" onclick="closeModal()">Band</button>
@@ -1015,19 +1045,30 @@
     }
     function saveMember(id) {
       const name = document.getElementById('mName').value.trim();
-      const phone = document.getElementById('mPhone').value.trim();
+      const phone = cleanPhone(document.getElementById('mPhone').value);
       const fee = Number(document.getElementById('mFee').value || 0);
       if (!name) return showToast('Naam likhein!');
+      if (phone && !/^92\d{10}$/.test(phone)) return showToast('Number 923001234567 ya 03001234567 jaisa likhein!');
+      if (phone && appData.members.some(x => x.id !== id && cleanPhone(x.phone) === phone)) return showToast('Yeh number kisi aur member ka hai!');
       if (id) {
         const m = appData.members.find(x => x.id === id);
         if (!m) return;
-        m.name = name; m.phone = phone; m.fee = fee;
+        const old = feeAt(m, selectedMonth);
+        m.name = name; m.phone = phone;
+        if (fee !== old) {
+          const arr = (m.fees && m.fees.length) ? m.fees.slice() : [{ from: '0000-00', fee: Number(m.fee || 0) }];
+          const i = arr.findIndex(x => x.from === selectedMonth);
+          if (i >= 0) arr[i].fee = fee; else arr.push({ from: selectedMonth, fee });
+          arr.sort((a, b) => a.from.localeCompare(b.from));
+          m.fees = arr; m.fee = arr[arr.length - 1].fee;
+        }
+        const act = document.getElementById('mActive');
+        if (act) m.active = act.value === '1';
       } else {
-        appData.members.push({ id: 'm' + Date.now(), name, phone, fee, since: selectedMonth });
+        appData.members.push({ id: 'm' + Date.now(), name, phone, fee, since: selectedMonth, active: true });
       }
       saveData(); closeModal(); renderAll(); showToast(id ? 'Member update ho gaya!' : 'Member shamil ho gaya!');
     }
-
     function deleteMember(id) {
       if (!confirm('Is member aur is ki wasooliyan delete karein?')) return;
       appData.members = appData.members.filter(m => m.id !== id);
@@ -1036,25 +1077,27 @@
     }
 
     let editingPaymentId = null;
-    function feeDefaultFor(id) {
+    function feeDefaultFor(id, ym) {
+      ym = ym || selectedMonth;
       const m = appData.members.find(x => x.id === id);
-      const fee = Number(m && m.fee) || DEFAULT_FEE;
-      const rem = fee - (id ? paidAmt(id, selectedMonth) : 0);
+      const fee = (m ? feeAt(m, ym) : 0) || DEFAULT_FEE;
+      const rem = fee - (id ? paidAmt(id, ym) : 0);
       return rem > 0 ? rem : fee;
     }
     function fillFee() {
       if (editingPaymentId) return;
-      document.getElementById('pAmount').value = feeDefaultFor(document.getElementById('pMember').value);
+      document.getElementById('pAmount').value = feeDefaultFor(document.getElementById('pMember').value, document.getElementById('pMonth').value);
     }
     function openPaymentModal(id) {
       const p = id ? appData.payments.find(x => x.id === id) : null;
       editingPaymentId = p ? p.id : null;
-      const opts = appData.members.map(m => `<option value="${m.id}" ${p && p.memberId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
+      const opts = appData.members.filter(m => m.active !== false || (p && p.memberId === m.id)).map(m => `<option value="${m.id}" ${p && p.memberId === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
       const mopts = Object.keys(METHODS).map(k => `<option value="${k}" ${p && p.method === k ? 'selected' : ''}>${METHODS[k]}</option>`).join('');
       openModal(`
         <h3 style="margin:0 0 12px;">${p ? 'Wasooli Edit Karein' : 'Nayi Wasooli Darj Karein'}</h3>
         <div class="field"><label>Member</label><select id="pMember" onchange="fillFee()">${opts}</select></div>
-        <div class="field"><label>Amount (Rs.)</label><input id="pAmount" class="ltr" type="number" placeholder="200" value="${p ? Number(p.amount) : feeDefaultFor(appData.members[0] && appData.members[0].id)}" /></div>
+        <div class="field"><label>Kis mahine ki wasooli</label><select id="pMonth" onchange="fillFee()">${monthOptions(p ? p.month : selectedMonth)}</select></div>
+        <div class="field"><label>Amount (Rs.)</label><input id="pAmount" class="ltr" type="number" placeholder="200" value="${p ? Number(p.amount) : feeDefaultFor((appData.members.find(m => m.active !== false) || {}).id)}" /></div>
         <div class="field"><label>Ada karne ka tareeqa</label><select id="pMethod">${mopts}</select></div>
         <div class="field"><label>Date</label><input id="pDate" class="ltr" type="date" value="${esc(p ? p.date : getToday())}" /></div>
         <div style="display:flex;gap:8px;">
@@ -1068,20 +1111,21 @@
       const amount = Number(document.getElementById('pAmount').value || 0);
       const date = document.getElementById('pDate').value || getToday();
       const method = document.getElementById('pMethod').value;
+      const month = document.getElementById('pMonth').value || selectedMonth;
       if (!memberId || amount <= 0) return showToast('Amount sahi likhein!');
       const mm = appData.members.find(x => x.id === memberId);
-      const mfee = Number(mm && mm.fee || 0);
+      const mfee = mm ? feeAt(mm, month) : 0;
       if (mfee > 0 && amount > mfee && !confirm('Amount (Rs. ' + amount + ') fee (Rs. ' + mfee + ') se zyada hai. Phir bhi darj karein?')) return;
       if (editingPaymentId) {
         const p = appData.payments.find(x => x.id === editingPaymentId);
         if (!p) return;
-        p.memberId = memberId; p.amount = amount; p.method = method; p.date = date;
+        p.memberId = memberId; p.amount = amount; p.method = method; p.date = date; p.month = month;
         editingPaymentId = null;
         saveData(); closeModal(); renderAll(); showToast('Wasooli update ho gayi!');
         return;
       }
-      if (getPaidIds().has(memberId) && !confirm('Is member ki is maah wasooli pehle se darj hai. Phir bhi nayi wasooli darj karein?')) return;
-      const p = { id: 'p' + Date.now(), no: ++appData.settings.receiptSeq, memberId, amount, method, date, month: selectedMonth, by: currentRole === 'admin' ? 'Admin' : 'Collector', at: Date.now() };
+      if (mm && isPaidMonth(mm, month) && !confirm('Is member ki is maah wasooli pehle se darj hai. Phir bhi nayi wasooli darj karein?')) return;
+      const p = { id: 'p' + Date.now(), no: ++appData.settings.receiptSeq, memberId, amount, method, date, month, by: currentRole === 'admin' ? 'Admin' : 'Collector', at: Date.now() };
       appData.payments.push(p);
       saveData(); renderAll(); openReceipt(p.id);
     }
@@ -1090,7 +1134,7 @@
     function receiptText(p) {
       const m = appData.members.find(x => x.id === p.memberId) || { name: 'Member', fee: 0 };
       const paid = paidAmt(p.memberId, p.month);
-      const fee = Number(m.fee || 0);
+      const fee = m.id ? feeAt(m, p.month) : 0;
       const st = fee > 0 && paid < fee ? 'Is maah baqaya: Rs. ' + (fee - paid).toLocaleString() : 'Is maah ki wasooli mukammal.';
       return 'Mula Baba Nawasi - Family Fund\nWASOOLI RASEED\n\n' +
         'Raseed No: ' + receiptNo(p) + '\n' +
@@ -1136,6 +1180,7 @@
         <h3 style="margin:0 0 12px;">Naya Kharcha Darj Karein</h3>
         <div class="field"><label>Tafseel / Title</label><input id="eTitle" type="text" placeholder="Kharchay ki wajah" /></div>
         <div class="field"><label>Amount (Rs.)</label><input id="eAmount" class="ltr" type="number" placeholder="500" /></div>
+        <div class="field"><label>Kis mahine ka kharcha</label><select id="eMonth">${monthOptions(selectedMonth)}</select></div>
         <div class="field"><label>Date</label><input id="eDate" class="ltr" type="date" value="${getToday()}" /></div>
         <div style="display:flex;gap:8px;">
           <button class="btn btn-primary" onclick="saveExpense()">Save</button>
@@ -1148,7 +1193,7 @@
       const amount = Number(document.getElementById('eAmount').value || 0);
       const date = document.getElementById('eDate').value || getToday();
       if (!title || amount <= 0) return showToast('Tafseel aur amount likhein!');
-      appData.expenses.push({ id: 'e' + Date.now(), title, amount, date, month: selectedMonth, by: currentRole === 'admin' ? 'Admin' : 'Collector', at: Date.now() });
+      appData.expenses.push({ id: 'e' + Date.now(), title, amount, date, month: document.getElementById('eMonth').value || selectedMonth, by: currentRole === 'admin' ? 'Admin' : 'Collector', at: Date.now() });
       saveData(); closeModal(); renderAll(); showToast('Kharcha darj ho gaya!');
     }
     function deleteExpense(id) {
@@ -1161,6 +1206,7 @@
       openModal(`
         <h3 style="margin:0 0 12px;">Settings</h3>
         <div class="field"><label>Opening Balance (Rs.)</label><input id="sOpening" class="ltr" type="number" value="${appData.settings.openingBalance || 0}" /></div>
+        <div class="field"><label>Fund shuru hone ka mahina (baqaya yahan se ginay jayenge)</label><input id="sStart" type="month" class="ltr" value="${esc(appData.settings.startMonth || '')}" /></div>
         <div class="field"><label>Admin PIN</label><input id="sAdminPin" class="ltr" type="password" inputmode="numeric" maxlength="6" placeholder="Naya PIN (khali = wohi rahe)" /></div>
         <div class="field"><label>Collector PIN</label><input id="sColPin" class="ltr" type="password" inputmode="numeric" maxlength="6" placeholder="Naya PIN (khali = wohi rahe)" /></div>
         <div style="display:flex;gap:8px;">
@@ -1171,6 +1217,9 @@
     }
     function saveSettings() {
       appData.settings.openingBalance = Number(document.getElementById('sOpening').value || 0);
+      const sm = document.getElementById('sStart').value;
+      appData.settings.startMonth = /^\d{4}-\d{2}$/.test(sm) ? sm : '';
+      if (appData.settings.startMonth && selectedMonth < appData.settings.startMonth) selectedMonth = appData.settings.startMonth;
       const ap = document.getElementById('sAdminPin').value.trim();
       const cp = document.getElementById('sColPin').value.trim();
       if ((ap && !/^\d{4,6}$/.test(ap)) || (cp && !/^\d{4,6}$/.test(cp))) return showToast('PIN 4 se 6 hindson ka hona chahiye!');
@@ -1228,6 +1277,7 @@
 
     /* Init */
     loadData();
+    if (appData.settings.startMonth && selectedMonth < appData.settings.startMonth) selectedMonth = appData.settings.startMonth;
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
