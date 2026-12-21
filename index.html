@@ -311,6 +311,8 @@
 
     /* Clean PDF / Print Report Style */
     #printArea { display: none; }
+    #modalBox .pdf-table { border-collapse: collapse; }
+    #modalBox .pdf-table th, #modalBox .pdf-table td { border: 1px solid #e5e7eb; padding: 6px 8px; }
     @media print {
       body { background: #fff !important; padding: 0 !important; }
       #loginScreen, .app-header, .month-bar, .bottom-nav, main.container, .modal-bg, .toast {
@@ -427,7 +429,7 @@
           <h3 style="margin:0 0 8px;">Mahana WhatsApp Summary</h3>
           <textarea id="waPreview" rows="8" readonly style="width:100%; border-radius:10px; border:1px solid var(--border); padding:10px; font-size:13px;"></textarea>
           <button class="btn btn-primary" style="margin-top:8px;" onclick="copySummary()">Summary Copy karein</button>
-          <button class="btn btn-gold" style="width:100%; margin-top:8px;" onclick="printPdfReport()">📄 PDF Download / Print</button>
+          <button class="btn btn-gold" style="width:100%; margin-top:8px;" onclick="printPdfReport()">📄 PDF Download / Print (Sab Mahine)</button>
         </div>
         <div class="card" id="backupCard">
           <h3 style="margin:0 0 8px;">Offline Backup aur Restore</h3>
@@ -834,72 +836,66 @@
     }
 
     function printPdfReport() {
-      const paidMap = {};
-      const paidSet = getPaidIds();
-      appData.payments.filter(p => p.month === selectedMonth).forEach(p => {
-        paidMap[p.memberId] = (paidMap[p.memberId] || 0) + Number(p.amount || 0);
+      const used = [...new Set([...appData.payments.map(p => p.month), ...appData.expenses.map(e => e.month)])].filter(Boolean).sort();
+      if (!used.length) return showToast('Abhi koi record nahi, PDF nahi ban sakti.');
+      const months = [];
+      let [y, mo] = used[0].split('-').map(Number);
+      const last = used[used.length - 1];
+      while (months.length < 120) {
+        const ym = y + '-' + String(mo).padStart(2, '0');
+        if (ym > last) break;
+        months.push(ym);
+        mo++; if (mo > 12) { mo = 1; y++; }
+      }
+      const sum = (arr) => arr.reduce((a, x) => a + Number(x.amount || 0), 0);
+      let run = Number(appData.settings.openingBalance || 0), tIn = 0, tOut = 0;
+      const mTot = {};
+      const data = months.map(ym => {
+        const ps = appData.payments.filter(p => p.month === ym);
+        const inn = sum(ps), out = sum(appData.expenses.filter(e => e.month === ym));
+        const by = {};
+        ps.forEach(p => { const l = methodLabel(p); by[l] = (by[l] || 0) + Number(p.amount || 0); mTot[l] = (mTot[l] || 0) + Number(p.amount || 0); });
+        const open = run; run = open + inn - out; tIn += inn; tOut += out;
+        return { ym, open, inn, out, close: run, by };
       });
-      const opening = Number(appData.settings.openingBalance || 0);
-      const totalIn = appData.payments.reduce((s, p) => s + Number(p.amount || 0), 0);
-      const totalOut = appData.expenses.reduce((s, e) => s + Number(e.amount || 0), 0);
-      const monthIn = appData.payments.filter(p => p.month === selectedMonth).reduce((s, p) => s + Number(p.amount || 0), 0);
-      const monthOut = appData.expenses.filter(e => e.month === selectedMonth).reduce((s, e) => s + Number(e.amount || 0), 0);
-      const balance = monthOpening() + monthIn - monthOut;
-
-      const memberRows = appData.members.map((m, i) => {
-        const amt = paidMap[m.id] || 0;
-        const status = paidSet.has(m.id) ? 'Ada' : 'Baqaya';
-        return `<tr>
-          <td>${i + 1}</td>
-          <td>${esc(m.name)}</td>
-          <td class="ltr">${esc(m.phone || '')}</td>
-          <td>${status}</td>
-          <td>${esc(methodsFor(m.id)) || '-'}</td>
-          <td>${esc(byFor(m.id)) || '-'}</td>
-          <td class="ltr">Rs. ${amt.toLocaleString()}</td>
-        </tr>`;
+      const mCols = [...Object.values(METHODS), 'Tareeqa nahi likha'].filter(k => mTot[k]);
+      const R = (n) => 'Rs. ' + Number(n).toLocaleString();
+      const sumRows = data.map(d => `<tr><td>${formatMonth(d.ym)}</td><td class="ltr">${R(d.open)}</td><td class="ltr">${R(d.inn)}</td><td class="ltr">${R(d.out)}</td><td class="ltr"><strong>${R(d.close)}</strong></td>${mCols.map(k => `<td class="ltr">${d.by[k] ? R(d.by[k]) : '-'}</td>`).join('')}</tr>`).join('');
+      const sumFoot = `<tr><th>Kul</th><th></th><th class="ltr">${R(tIn)}</th><th class="ltr">${R(tOut)}</th><th class="ltr">${R(run)}</th>${mCols.map(k => `<th class="ltr">${R(mTot[k])}</th>`).join('')}</tr>`;
+      const matrixRows = appData.members.map((m, i) => {
+        let total = 0;
+        const cells = months.map(ym => {
+          if (m.since && ym < m.since) return '<td>-</td>';
+          const a = paidAmt(m.id, ym); total += a;
+          return `<td class="ltr"${isPaidMonth(m, ym) ? '' : ' style="background:#fee2e2;"'}>${a ? a.toLocaleString() : '-'}</td>`;
+        }).join('');
+        return `<tr><td>${i + 1}</td><td>${esc(m.name)}</td>${cells}<td class="ltr"><strong>${total.toLocaleString()}</strong></td></tr>`;
       }).join('');
-
-      const expRows = appData.expenses.filter(e => e.month === selectedMonth).map((e, i) => `
-        <tr>
-          <td>${i + 1}</td>
-          <td>${esc(e.title)}</td>
-          <td class="ltr">${esc(e.date || '')}</td>
-          <td class="ltr">Rs. ${Number(e.amount || 0).toLocaleString()}</td>
-          <td>${esc(e.by || '-')}</td>
-        </tr>`).join('') || '<tr><td colspan="5" style="text-align:center;">Is mahine koi kharcha nahi.</td></tr>';
-
+      const exps = appData.expenses.slice().sort((a, b) => (a.month + (a.date || '')).localeCompare(b.month + (b.date || '')));
+      const expRows = exps.map((e, i) => `<tr><td>${i + 1}</td><td>${formatMonth(e.month)}</td><td>${esc(e.title)}</td><td class="ltr">${esc(e.date || '')}</td><td class="ltr">${R(e.amount)}</td><td>${esc(e.by || '-')}</td></tr>`).join('') || '<tr><td colspan="6" style="text-align:center;">Koi kharcha nahi.</td></tr>';
       document.getElementById('printArea').innerHTML = `
+        ${months.length > 5 ? '<style>@page { size: landscape; }</style>' : ''}
         <div class="pdf-title">
           <h2>Mula Baba Nawasi - Family Fund</h2>
-          <div>Mahana Statement: <strong class="ltr">${formatMonth(selectedMonth)}</strong></div>
+          <div>Mukammal Hisaab: <strong class="ltr">${formatMonth(months[0])} se ${formatMonth(last)}</strong> • Tareekh: <span class="ltr">${getToday()}</span></div>
         </div>
+        <h3 style="margin:10px 0 6px;">Mahine ba Mahine Hisaab</h3>
         <table class="pdf-table">
-          <tr><th>Opening Balance</th><th>Is Maah Wasooli</th><th>Is Maah Ikhrajat</th><th>Kul Mojooda Balance</th></tr>
-          <tr>
-            <td class="ltr">Rs. ${monthOpening().toLocaleString()}</td>
-            <td class="ltr">Rs. ${monthIn.toLocaleString()}</td>
-            <td class="ltr">Rs. ${monthOut.toLocaleString()}</td>
-            <td class="ltr"><strong>Rs. ${balance.toLocaleString()}</strong></td>
-          </tr>
+          <tr><th>Maah</th><th>Opening</th><th>Wasooli</th><th>Ikhrajat</th><th>Balance</th>${mCols.map(k => `<th>${esc(k)}</th>`).join('')}</tr>
+          ${sumRows}${sumFoot}
         </table>
-        <h3 style="margin:16px 0 6px;">Wasooli ka Tareeqa</h3>
+        <h3 style="margin:16px 0 6px;">Members ki Wasooli (Sab Mahine)</h3>
         <table class="pdf-table">
-          <tr>${Object.keys(methodTotals()).map(k => '<th>' + esc(k) + '</th>').join('') || '<th>-</th>'}</tr>
-          <tr>${Object.values(methodTotals()).map(v => '<td class="ltr">Rs. ' + v.toLocaleString() + '</td>').join('') || '<td>-</td>'}</tr>
+          <tr><th>#</th><th>Name</th>${months.map(ym => `<th>${formatMonth(ym)}</th>`).join('')}<th>Kul</th></tr>
+          ${matrixRows}
         </table>
-        <h3 style="margin:16px 0 6px;">Members Status</h3>
+        <div style="font-size:11px;margin-top:4px;">Laal khana = baqaya ya adhoori wasooli.</div>
+        <h3 style="margin:16px 0 6px;">Tamam Ikhrajat</h3>
         <table class="pdf-table">
-          <tr><th>#</th><th>Name</th><th>Phone</th><th>Status</th><th>Tareeqa</th><th>Wasool karne wala</th><th>Ada Amount</th></tr>
-          ${memberRows}
-        </table>
-        <h3 style="margin:16px 0 6px;">Is Maah ke Ikhrajat</h3>
-        <table class="pdf-table">
-          <tr><th>#</th><th>Tafseel</th><th>Date</th><th>Amount</th><th>Entry</th></tr>
+          <tr><th>#</th><th>Maah</th><th>Tafseel</th><th>Date</th><th>Amount</th><th>Entry</th></tr>
           ${expRows}
         </table>
       `;
-
       setTimeout(() => { window.print(); }, 150);
     }
 
